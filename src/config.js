@@ -42,6 +42,9 @@ export const DEFAULTS = {
   // false: dictionary edits apply to posts voiced from now on; existing audio is kept.
   // true: posts that contain an edited term are re-voiced (within the limits).
   REVOICE_ON_DICTIONARY_CHANGE: "false",
+  // No state/ (new owner or new Mac): the first run records every live post as done instead
+  // of refusing to start. false: refuse until `npm run baseline` was run.
+  AUTO_BASELINE: "true",
   PRONUNCIATIONS_FILE: "config/pronunciations.json",
   STATE_DIR: "state",
   OUT_DIR: "out",
@@ -156,6 +159,7 @@ export function loadConfig(env = process.env, { need = "all", root = ROOT } = {}
     audioForRepublished: bool("AUDIO_FOR_REPUBLISHED"),
     reviewBeforeConvert: bool("REVIEW_BEFORE_CONVERT"),
     revoiceOnDictionaryChange: bool("REVOICE_ON_DICTIONARY_CHANGE"),
+    autoBaseline: bool("AUTO_BASELINE"),
     eleven: {
       apiKey: get("ELEVENLABS_API_KEY") || "",
       voiceId: get("ELEVENLABS_VOICE_ID") || "",

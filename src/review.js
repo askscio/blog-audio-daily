@@ -17,7 +17,7 @@ import { listLivePosts } from "./webflow.js";
 import { analyzePost } from "./detect.js";
 import { findTermCandidates } from "./terms.js";
 import { loadManifest, loadReviews, saveReviews } from "./manifest.js";
-import { dictionaryFor, dueKind, matchesAny } from "./pipeline.js";
+import { dictionaryFor, dueKind, matchesAny, baseline, AUTO_BASELINE_RECENT_MS } from "./pipeline.js";
 
 export function pendingTerms(a, dictionary) {
   return findTermCandidates([{ slug: a.slug, narration: a.narration }], dictionary).map(({ term, count, example }) => ({ term, count, example }));
@@ -26,7 +26,11 @@ export function pendingTerms(a, dictionary) {
 /** Posts due for audio (or the given targets) not yet reviewed for their current text. Webflow read only. */
 export async function dueForReview(cfg, { only = null } = {}) {
   const dictionary = dictionaryFor(cfg);
-  const manifest = loadManifest(cfg.dirs.state);
+  let manifest = loadManifest(cfg.dirs.state);
+  // No state yet: list what the first run's automatic baseline leaves due (nothing is saved).
+  if (!manifest?.baselineAt && cfg.autoBaseline) {
+    manifest = (await baseline(cfg, { keepRecentWithoutAudioMs: AUTO_BASELINE_RECENT_MS, save: false })).manifest;
+  }
   const reviews = loadReviews(cfg.dirs.state);
   const posts = await listLivePosts(cfg);
   if (only?.length) {

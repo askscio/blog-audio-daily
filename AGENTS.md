@@ -2,7 +2,8 @@
 
 Every 30 minutes (Glean automation): new, changed or republished-without-audio blog posts ->
 pronunciation review -> ElevenLabs -> MP3 -> `gs://glean-assets/marketing/Blog Audios/` -> Webflow Audio Link.
-See README.md (commands), docs/HANDOVER.md (setup, operations), docs/automation-instructions.md
+See README.md (commands, setup, troubleshooting), docs/HANDOVER.md (plain-language handover with
+the setup prompt), docs/automation-instructions.md
 (the automation's exact instructions; update it when the automation changes).
 
 ## Recreating the Glean automation (new owner or new Mac)
@@ -10,13 +11,17 @@ See README.md (commands), docs/HANDOVER.md (setup, operations), docs/automation-
 - Use the settings and instructions in `docs/automation-instructions.md` exactly: Full access,
   `*/30 * * * *` Asia/Kolkata, missed runs: run, memory off, this folder as the repository.
   Do not rewrite or shorten the instructions.
+- The user may not be a developer (docs/HANDOVER.md). Explain each step in plain words.
+- Never ask for the keys in chat or print them: copy `.env.example` to `.env`, open it with
+  `open -e .env`, and let the user paste the 4 keys and save.
 - Before creating it, check and report each item; if one fails, tell the user how to fix it
-  (docs/HANDOVER.md, section 5) and do not create the automation yet:
+  and do not create the automation yet:
   1. `npm test` passes and `npm run check` reports "Configuration OK" (needs the 4 keys in `.env`).
-  2. `state/manifest.json` exists (copied from the previous owner). If not, ask the user before
-     running `npm run baseline`, and which mode (plain, or `--with-audio-only`).
-  3. `source scripts/safe-shell.sh && gcs_safe_status` shows the folder list as allowed. If gcloud
-     needs a sign-in, the user runs `gcloud auth login <them>@glean.com` in their own terminal.
+  2. `source scripts/safe-shell.sh && gcs_safe_status` shows the folder list as allowed. If gcloud
+     needs a sign-in, the user runs `gcloud auth login <them>@glean.com` in their own Terminal.
+  3. `npm run plan` works. No `state/` is fine: the first run records every live post as done
+     (automatic baseline; posts published in the last 2 days without audio stay due). Tell the
+     user. Do not run `npm run baseline` yourself.
 - Ask the user to confirm that no other copy of this automation is active (the previous owner's).
   Two copies voice the same posts twice.
 - After creating it, confirm its status is active and offer one run now.
@@ -45,7 +50,8 @@ See README.md (commands), docs/HANDOVER.md (setup, operations), docs/automation-
   are in use. Run only when the user asks. `npm run dictionary` (no flag) is offline.
 - `npm test` is offline. `npm run check` makes no network calls. `transcript`, `terms`, `posts`,
   `baseline`, and `plan` only read Webflow; `plan --check-bucket` also reads the folder.
-- Choose the baseline mode with the user: plain `baseline` marks posts without audio as done;
+- A run with no `state/` creates a plain baseline automatically. To run `baseline` by hand, choose
+  the mode with the user: plain `baseline` marks posts without audio as done;
   `baseline --with-audio-only` makes the daily run convert them (spends credits every day).
 - Dictionary edits apply to posts voiced from now on (default `REVOICE_ON_DICTIONARY_CHANGE=false`).
   If it is `true`, an edit re-voices every post containing the term: run `npm run plan` and tell

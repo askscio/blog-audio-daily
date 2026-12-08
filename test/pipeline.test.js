@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { baseline, runDaily, previewSpeech, formatSummary } from "../src/pipeline.js";
 import { loadManifest } from "../src/manifest.js";
+import { dueForReview } from "../src/review.js";
 import { fakeServices, hostOf, installFetch, item, PREFIX, tempDir, testConfig, writeDictionary } from "./helpers.js";
 
 async function withServices(state, fn) {
@@ -28,11 +29,46 @@ function assertSafeCalls(calls) {
   }
 }
 
-test("refuses to run before a baseline exists", async () => {
-  const cfg = testConfig(tempDir());
+test("AUTO_BASELINE=false: refuses to run before a baseline exists", async () => {
+  const cfg = testConfig(tempDir(), { AUTO_BASELINE: "false" });
   await withServices({ items: [item(1)] }, async (net) => {
     await assert.rejects(runDaily(cfg), /No baseline/);
     assert.equal(net.calls.length, 0);
+  });
+});
+
+test("no state: the first run records live posts as done; only recent posts without audio stay due", async () => {
+  const cfg = testConfig(tempDir());
+  const linked = "https://assets.glean.com/marketing/Blog%20Audios/post-2-abc.mp3";
+  const state = {
+    items: [
+      item(1, { lastPublished: "2020-01-01T00:00:00.000Z" }), // old, no audio: recorded as done
+      item(2, { lastPublished: "2020-01-02T00:00:00.000Z", audioUrl: linked }), // has audio: done
+      item(3, { lastPublished: new Date(Date.now() - 60 * 60 * 1000).toISOString() }), // 1 hour ago, no audio: due
+    ],
+  };
+  await withServices(state, async () => {
+    // review (automation step 1) and plan show what the automatic baseline leaves due, and save nothing.
+    assert.deepEqual((await dueForReview(cfg)).map((d) => d.slug), ["post-3"]);
+    const plan = await runDaily(cfg, { dryRun: true });
+    assert.equal(plan.autoBaseline.recorded, 2);
+    assert.equal(plan.totals.wouldConvert, 1);
+    assert.match(formatSummary(plan), /BASELINE: no state found, so the next run records 2 of 3 live posts as done/);
+    assert.equal(loadManifest(cfg.dirs.state), null);
+    assert.equal(state.tts.length, 0);
+
+    const run = await runDaily(cfg);
+    assert.deepEqual(run.autoBaseline, { livePosts: 3, recorded: 2, keptConverted: 0, leftForDaily: 1, skipped: 0 });
+    assert.equal(run.totals.uploaded, 1);
+    assert.equal(state.tts.length, 1, "only the recent post is voiced");
+    assert.match(formatSummary(run), /BASELINE: no state found, so recorded 2 of 3 live posts as done .*1 published in the last 2 days without audio stay due/);
+    assert.ok(loadManifest(cfg.dirs.state).baselineAt);
+    assert.ok(run.reportFile, "the automatic baseline is reported in a run file");
+
+    const again = await runDaily(cfg);
+    assert.equal(again.autoBaseline, undefined);
+    assert.equal(again.totals.unchanged, 3);
+    assert.equal(state.tts.length, 1);
   });
 });
 

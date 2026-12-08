@@ -1,7 +1,7 @@
 # Blog audio on GitHub Actions: an OPTIONAL replacement for the Glean automation on a Mac.
 #
 # NOT ACTIVE. It needs keyless sign-in (Workload Identity Federation) to Google Cloud,
-# which a project admin must set up once (docs/HANDOVER.md, "Option B"). Until the
+# which a project admin must set up once (README, "GitHub Actions (optional)"). Until the
 # repository variable GCP_WORKLOAD_IDENTITY_PROVIDER is set, the job is skipped.
 # The schedule is commented out; enable it after a successful manual run.
 #
@@ -10,8 +10,8 @@
 #   - Nobody reviews pronunciation here. With REVIEW_BEFORE_CONVERT=true (default) every due
 #     post is held forever, so set the repository variable REVIEW_BEFORE_CONVERT=false, or
 #     keep the Glean automation, which reviews words before voicing.
-#   - state/ (manifest, reviews, daily spend) lives in the Actions cache. Seed it from the Mac's
-#     state/ on the first run, or run `baseline` first; a run without a manifest refuses to start.
+#   - state/ (manifest, reviews, daily spend) lives in the Actions cache. With none, the first
+#     run records every live post as done (automatic baseline) and voices only new posts.
 
 name: Blog audio
 

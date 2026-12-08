@@ -15,7 +15,7 @@ desktop app on a Mac):
 Nothing in the bucket is ever deleted, moved or overwritten, and nothing outside that folder
 is touched. Older posts are converted by hand with the same commands.
 
-- **Handover, setup from scratch, and recreating the automation:** [docs/HANDOVER.md](docs/HANDOVER.md)
+- **Handover for a new owner (plain language, with the prompt to paste into Glean):** [docs/HANDOVER.md](docs/HANDOVER.md)
 - **The automation's exact instructions:** [docs/automation-instructions.md](docs/automation-instructions.md)
 - **Rules for AI agents working in this folder:** [AGENTS.md](AGENTS.md)
 
@@ -51,8 +51,11 @@ flowchart LR
   reviewed (`REVIEW_BEFORE_CONVERT=true`). See [Pronunciation review](#pronunciation-review-before-converting).
 - **File names:** `marketing/Blog Audios/<slug>-<hash>.mp3`, where the hash is of the spoken
   text. A new version of a post gets a new file; old files stay.
-- **Baseline:** `npm run baseline` records every current post as done, so the first run does
-  not regenerate the archive. Runs refuse to start without it.
+- **Baseline:** the list of posts already handled (`state/manifest.json`). With no state (new
+  owner, new Mac), the first run creates it automatically (`AUTO_BASELINE=true`): every live
+  post is recorded as done, except posts without audio published in the last 2 days, which
+  stay due. `plan` and `review` show this without saving anything. `npm run baseline` does
+  the same by hand; `AUTO_BASELINE=false` makes runs refuse until it was run.
 - **Spend guards:** per run at most `MAX_POSTS_PER_RUN` (5) posts and `MAX_CHARS_PER_RUN`
   (150,000 characters). Per local day, across all runs, at most `MAX_POSTS_PER_DAY` (10) posts
   and `MAX_CHARS_PER_DAY` (300,000) billed credits, kept in `state/daily-spend.json`. Extra
@@ -253,7 +256,89 @@ puts them back.
 - **No on-publish trigger:** Webflow webhooks need a public HTTPS endpoint, which a Mac does
   not have. The 30-minute schedule is the substitute.
 - **GitHub Actions** (`.github/workflows/daily.yml`): optional, inactive until keyless sign-in
-  (Workload Identity Federation) is set up. Never run it alongside the Mac automation.
+  (Workload Identity Federation) is set up. Never run it alongside the Mac automation. See
+  [GitHub Actions (optional)](#github-actions-optional).
+
+## Setup (developers)
+
+Prerequisites: macOS, Node.js 22+ (tested on 24), `jq`, `curl`, `git`, the Google Cloud SDK
+(found in `~/google-cloud-sdk/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, or `GCLOUD_BIN`),
+and the Glean desktop app for the automation.
+
+```sh
+git clone https://github.com/askscio/blog-audio-daily.git && cd blog-audio-daily
+npm ci
+cp .env.example .env && open -e .env    # paste the 4 keys from the team password manager
+gcloud auth login <you>@glean.com       # in your own terminal (browser sign-in)
+npm test && npm run check
+source scripts/safe-shell.sh && gcs_safe_status && gcs_safe_off   # expect "list ... allowed"
+npm run plan                            # with no state: shows the automatic baseline
+```
+
+Then create the automation exactly as in
+[docs/automation-instructions.md](docs/automation-instructions.md) (AGENTS.md, "Recreating
+the Glean automation", lists the checks). Only one copy may be active.
+
+Access the job needs: a Webflow site token with CMS read and write; a team ElevenLabs key
+(text to speech, pronunciation dictionaries) and the fixed voice ID; a glean.com Google account
+with `roles/storage.objectViewer` and `roles/storage.objectCreator` on
+`gs://glean-assets/marketing/Blog Audios/` (the downscoped token never adds access).
+
+## State
+
+`state/` is gitignored and local to the Mac that runs the job. It does not need to be handed
+over: with no state, the first run rebuilds the baseline from Webflow (above), and every real
+run checks the bucket before voicing, so an MP3 that already exists for the same text is
+linked, not paid for again.
+
+| File | Holds | If missing |
+|---|---|---|
+| `manifest.json` | Each post's text hash, MP3 name and status | Automatic baseline on the next run. Posts edited but not yet re-voiced at that moment are treated as done |
+| `reviews.json` | Pronunciation reviews per post text | Due posts are reviewed again |
+| `daily-spend.json` | Today's posts and credits | Today's tally restarts at 0 |
+| `elevenlabs-dictionary.json` | ElevenLabs dictionary id and version | Found again by name in the same ElevenLabs account; created in a new one |
+| `run.lock` | Present only during a run | Replaced automatically if older than 6 hours |
+
+The old Audio Links from the 2026-12-07 relink are in `runs/relink-2026-12-07T21-13-18-342Z.json`
+and `runs/relink-2026-12-07T21-14-05-604Z.json` on the original Mac (for `relink --revert`).
+
+State is not committed to git on purpose: the automation would have to push to GitHub on
+every run (unattended writes, conflicts with branch protection and with a second copy), and
+the automatic baseline plus the bucket check make it unnecessary.
+
+## Troubleshooting (technical)
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `gcloud login ... is not usable (Reauthentication failed ...)` | Google session expired | `gcloud auth login <you>@glean.com` in your own terminal; the next run uploads the MP3s already in `out/` |
+| `Unable to create private file ... credentials.db` | Sandbox blocks writes to `~/.config/gcloud` | The automation needs Full access; in chat, allow write access to `~/.config/gcloud` |
+| `could not write config file .git/config: Operation not permitted` | Sandbox protects `.git/config` | Run that git command with escalated permission |
+| Posts stay `needs-review` | Automation paused, or its review step failed | Check the automation is active; review by hand |
+| `deferred ... daily limit reached` | `MAX_POSTS_PER_DAY` / `MAX_CHARS_PER_DAY` reached (hand-picked posts count) | Wait for local midnight, or raise the limit in `.env` |
+| `WEBFLOW LINK NOT LIVE: ... other unpublished edits` | The post has someone's unpublished edits | Link is saved; publish the post in Webflow when the editor agrees |
+| `WEBFLOW LINK NOT LIVE: published the post, but ...` | Webflow slow to publish | Check the page later; publish in Webflow if still missing |
+| `Another run is in progress (state/run.lock)` | A run is active, or one crashed | Wait; a lock older than 6 hours is replaced |
+| `Configuration problems: ...` | Missing or invalid `.env` value | Fix the named variable (`npm run check`) |
+| `sync-failed` | ElevenLabs dictionary update failed | Nothing was voiced; retried next run |
+| ElevenLabs 401 / quota | Key revoked or credits used up | Replace the key or add credits; failed posts retry |
+
+## GitHub Actions (optional)
+
+`.github/workflows/daily.yml` can replace the Mac. It is inactive. To use it:
+
+1. A Google Cloud project admin creates a Workload Identity Pool and a GitHub OIDC provider
+   restricted to this repository (`attribute.repository == "askscio/blog-audio-daily"`).
+2. The bucket owner grants that principal set `roles/storage.objectViewer` and
+   `roles/storage.objectCreator` with an IAM condition on
+   `resource.name.startsWith("projects/_/buckets/glean-assets/objects/marketing/Blog Audios/")`.
+3. Repository variables: `GCP_WORKLOAD_IDENTITY_PROVIDER`, `WEBFLOW_COLLECTION_ID`,
+   `ELEVENLABS_VOICE_ID`, `WEBFLOW_WRITEBACK=true`, `REVIEW_BEFORE_CONVERT=false` (nobody
+   reviews words in CI). Secrets: `WEBFLOW_API_TOKEN`, `ELEVENLABS_API_KEY`.
+4. Run it by hand with `mode: plan`, then `mode: run`, then uncomment the schedule. State lives
+   in the Actions cache; the first run creates the baseline automatically.
+5. Pause the Glean automation. Never run both.
+
+Not yet tested: whether Google's token downscoping accepts federated GitHub tokens.
 
 ## Files
 
@@ -281,5 +366,5 @@ puts them back.
 | `scripts/safe-shell.sh`, `scripts/gcs-downscoped-token.sh` | No-delete gcloud session and token |
 | `scripts/check-no-delete.mjs` | Static safety check (part of `npm test`) |
 | `scripts/review-words.cjs`, `scripts/review-context.cjs` | Offline helpers for the word review |
-| `state/` | Manifest, reviews, daily spend, ElevenLabs dictionary id (gitignored; hand it over) |
+| `state/` | Manifest, reviews, daily spend, ElevenLabs dictionary id (gitignored; rebuilt automatically if missing) |
 | `out/`, `runs/`, `logs/`, `.gcloud-safe/` | MP3 copies, run reports, logs, safe gcloud config (gitignored) |

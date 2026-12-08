@@ -74,8 +74,21 @@ test("convert --local: MP3 in out/ only; later convert uploads it without paying
   });
 });
 
-test("convert before the baseline: baseline keeps those posts; daily run still needs the baseline", async () => {
+test("automatic baseline keeps posts converted by hand before it", async () => {
   const cfg = testConfig(tempDir());
+  const state = { items: [item(1, { lastPublished: "2020-01-01T00:00:00.000Z" }), item(2, { lastPublished: "2020-01-02T00:00:00.000Z" })] };
+  await withServices(state, async () => {
+    await pick(cfg, ["post-1"]);
+    const daily = await runDaily(cfg);
+    assert.equal(daily.autoBaseline.keptConverted, 1);
+    assert.equal(daily.totals.unchanged, 2);
+    assert.equal(loadManifest(cfg.dirs.state).items[item(1).id].status, "uploaded");
+    assert.equal(state.tts.length, 1, "nothing voiced again");
+  });
+});
+
+test("convert before the baseline: baseline keeps those posts; with AUTO_BASELINE=false the daily run needs it", async () => {
+  const cfg = testConfig(tempDir(), { AUTO_BASELINE: "false" });
   const state = { items: [item(1), item(2)] };
   await withServices(state, async () => {
     await pick(cfg, ["post-1"]);

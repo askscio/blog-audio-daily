@@ -50,8 +50,11 @@ function lazyElevenDictionary(cfg, dictionary) {
  *                  (within the run limits, newest first).
  * Posts converted by hand before the baseline keep their entries; with --replace,
  * posts this job uploaded for the current text keep theirs too.
+ *   keepRecentWithoutAudioMs  also leave posts without audio that were published within
+ *                  this window (automatic baseline: posts caught mid-handover still get audio).
+ *   save           false: build it without writing state (plan / dry run).
  */
-export async function baseline(cfg, { replace = false, withAudioOnly = false } = {}) {
+export async function baseline(cfg, { replace = false, withAudioOnly = false, keepRecentWithoutAudioMs = 0, save = true, now = Date.now() } = {}) {
   const existing = loadManifest(cfg.dirs.state);
   if (existing?.baselineAt && !replace) {
     throw new Error(
@@ -75,15 +78,18 @@ export async function baseline(cfg, { replace = false, withAudioOnly = false } =
       const prev = kept[a.id] || previous[a.id];
       manifest.items[a.id] = prev.hash === a.hash && !prev.textHash ? { ...prev, textHash: a.textHash } : prev;
       keptConverted += 1;
-    } else if (withAudioOnly && !a.audioUrl) {
+    } else if (!a.audioUrl && (withAudioOnly || (keepRecentWithoutAudioMs && Date.parse(a.lastPublished || "") >= now - keepRecentWithoutAudioMs))) {
       leftForDaily += 1;
     } else {
       recordItem(manifest, a, "baseline");
     }
   }
-  saveManifest(cfg.dirs.state, manifest);
-  return { livePosts: posts.length, recorded: Object.keys(manifest.items).length, keptConverted, leftForDaily, skipped };
+  if (save) saveManifest(cfg.dirs.state, manifest);
+  return { livePosts: posts.length, recorded: Object.keys(manifest.items).length, keptConverted, leftForDaily, skipped, manifest };
 }
+
+// Automatic baseline (no state/): posts without audio published this recently stay due.
+export const AUTO_BASELINE_RECENT_MS = 2 * 24 * 60 * 60 * 1000;
 
 const IN_BUCKET = new Set(["uploaded", "found-in-bucket"]);
 
@@ -189,7 +195,8 @@ export async function runDaily(cfg, opts = {}) {
   const startedAt = new Date().toISOString();
 
   let manifest = loadManifest(cfg.dirs.state);
-  if (!manifest?.baselineAt && !allowNoBaseline) {
+  const needsBaseline = !manifest?.baselineAt && !allowNoBaseline;
+  if (needsBaseline && !cfg.autoBaseline) {
     throw new Error("No baseline yet. Run `npm run baseline` first, so the first run does not convert every existing post.");
   }
   manifest ??= newManifest(startedAt, { baseline: false });
@@ -199,6 +206,16 @@ export async function runDaily(cfg, opts = {}) {
 
   const release = dryRun ? () => {} : acquireLock(cfg.dirs.state);
   try {
+    // START: automatic baseline
+    // No state/ (new owner, new Mac, lost folder): record every live post as done first, so
+    // nothing existing is voiced. Kept: posts converted by hand, and posts without audio
+    // published in the last 2 days. A dry run only shows what would happen.
+    let autoBaseline = null;
+    if (needsBaseline) {
+      autoBaseline = await baseline(cfg, { keepRecentWithoutAudioMs: AUTO_BASELINE_RECENT_MS, save: !dryRun });
+      manifest = autoBaseline.manifest;
+    }
+    // END: automatic baseline
     let posts = await listLivePosts(cfg);
     if (only?.length) {
       const unknown = only.filter((o) => !posts.some((p) => matchesAny(p, [o])));
@@ -281,8 +298,12 @@ export async function runDaily(cfg, opts = {}) {
         : dictionaryStatus(cfg, dictionary);
     const report = summarize({ startedAt, dryRun, checkBucket, localOnly, totals, results, spend, elevenDictionary });
     report.today = { posts: day.posts, chars: day.chars, maxPosts: cfg.limits.maxPostsPerDay, maxChars: cfg.limits.maxCharsPerDay };
+    if (autoBaseline) {
+      const { livePosts, recorded, keptConverted, leftForDaily } = autoBaseline;
+      report.autoBaseline = { livePosts, recorded, keptConverted, leftForDaily, skipped: autoBaseline.skipped.length };
+    }
     // Frequent runs: no report file when there was nothing to do (the summary still prints).
-    if (dryRun || results.length) writeReport(cfg.dirs.runs, report);
+    if (dryRun || results.length || autoBaseline) writeReport(cfg.dirs.runs, report);
     return report;
   } finally {
     release();
@@ -441,6 +462,12 @@ export function formatSummary(report) {
   const held = t.needsReview ? ` | held for pronunciation review ${t.needsReview}` : "";
   const lines = [
     `${mode} ${report.startedAt}`,
+    ...(report.autoBaseline
+      ? [
+          `  BASELINE: no state found, so ${report.dryRun ? "the next run records" : "recorded"} ${report.autoBaseline.recorded} of ${report.autoBaseline.livePosts} live posts as done (no audio made for them)` +
+            (report.autoBaseline.leftForDaily ? `; ${report.autoBaseline.leftForDaily} published in the last 2 days without audio stay due` : ""),
+        ]
+      : []),
     `  live posts ${t.livePosts} | unchanged ${t.unchanged} | changed ${t.changed} | new ${t.new}${t.republished ? ` | republished without audio ${t.republished}` : ""}${t.forced ? ` | forced ${t.forced}` : ""}`,
     report.dryRun
       ? `  would convert ${t.wouldConvert} (~${t.charsBudgetUsed.toLocaleString()} characters)${t.wouldReuseLocal ? ` | would upload local MP3 ${t.wouldReuseLocal}` : ""} | already in bucket ${t.alreadyInBucket}${held} | deferred ${t.deferred} | skipped ${t.skipped}`

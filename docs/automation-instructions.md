@@ -1,7 +1,7 @@
 # Glean automation: settings and instructions
 
 Copy of the live automation, read from Glean on 2026-12-08. Use it to recreate the automation
-on another Mac (see [HANDOVER.md](HANDOVER.md), step 6). If you change the automation in
+on another Mac (see [HANDOVER.md](HANDOVER.md), "Set it up"). If you change the automation in
 Glean, update this file too.
 
 | Setting | Value |
