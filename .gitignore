@@ -1,0 +1,12 @@
+.gcloud-safe/
+.env
+.env.*
+!.env.example
+node_modules/
+state/
+out/
+runs/
+logs/
+*.mp3
+*.tmp
+.DS_Store

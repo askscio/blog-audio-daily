@@ -1,0 +1,98 @@
+# Blog audio on GitHub Actions: an OPTIONAL replacement for the Glean automation on a Mac.
+#
+# NOT ACTIVE. It needs keyless sign-in (Workload Identity Federation) to Google Cloud,
+# which a project admin must set up once (docs/HANDOVER.md, "Option B"). Until the
+# repository variable GCP_WORKLOAD_IDENTITY_PROVIDER is set, the job is skipped.
+# The schedule is commented out; enable it after a successful manual run.
+#
+# Before enabling:
+#   - Never run this AND the Glean automation: both would voice the same posts (double spend).
+#   - Nobody reviews pronunciation here. With REVIEW_BEFORE_CONVERT=true (default) every due
+#     post is held forever, so set the repository variable REVIEW_BEFORE_CONVERT=false, or
+#     keep the Glean automation, which reviews words before voicing.
+#   - state/ (manifest, reviews, daily spend) lives in the Actions cache. Seed it from the Mac's
+#     state/ on the first run, or run `baseline` first; a run without a manifest refuses to start.
+
+name: Blog audio
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "plan = no ElevenLabs, no upload; run = convert and upload"
+        type: choice
+        options: [plan, run]
+        default: plan
+  # schedule:
+  #   - cron: "30 3 * * *" # 09:00 IST
+
+permissions:
+  contents: read
+  id-token: write # keyless sign-in to Google Cloud
+
+concurrency:
+  group: blog-audio-daily
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+
+      - name: Restore manifest
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: blog-audio-state-${{ github.run_id }}
+          restore-keys: blog-audio-state-
+
+      - name: Sign in to Google Cloud (keyless)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Run
+        env:
+          MODE: ${{ inputs.mode || 'run' }}
+          WEBFLOW_API_TOKEN: ${{ secrets.WEBFLOW_API_TOKEN }}
+          WEBFLOW_COLLECTION_ID: ${{ vars.WEBFLOW_COLLECTION_ID }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ vars.ELEVENLABS_VOICE_ID }}
+          WEBFLOW_WRITEBACK: ${{ vars.WEBFLOW_WRITEBACK || 'false' }}
+          REVIEW_BEFORE_CONVERT: ${{ vars.REVIEW_BEFORE_CONVERT || 'true' }}
+        run: |
+          # The job downscopes this token itself (config/gcs-access-boundary.json).
+          export GCS_SOURCE_TOKEN="$(gcloud auth print-access-token)"
+          if [ "$MODE" = "plan" ]; then
+            node src/cli.js plan --check-bucket
+          else
+            node src/cli.js run
+          fi
+
+      - name: Save manifest
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: blog-audio-state-${{ github.run_id }}
+
+      - name: Upload run report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: run-report-${{ github.run_id }}
+          path: runs/
+          if-no-files-found: ignore

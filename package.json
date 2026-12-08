@@ -1,0 +1,26 @@
+{
+  "name": "blog-audio-daily",
+  "version": "1.0.0",
+  "private": true,
+  "description": "New, changed and republished Webflow blog posts -> pronunciation review -> ElevenLabs MP3 in gs://glean-assets/marketing/Blog Audios/ -> Webflow Audio Link",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node scripts/check-no-delete.mjs && node --test \"test/*.test.js\"",
+    "check": "node scripts/check-no-delete.mjs && node src/cli.js check",
+    "transcript": "node src/cli.js transcript",
+    "terms": "node src/cli.js terms",
+    "dictionary": "node src/cli.js dictionary",
+    "posts": "node src/cli.js posts",
+    "review": "node src/cli.js review",
+    "relink": "node src/cli.js relink",
+    "baseline": "node src/cli.js baseline",
+    "plan": "node src/cli.js plan",
+    "daily": "bash scripts/daily.sh"
+  },
+  "dependencies": {
+    "node-html-parser": "^7.0.1"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "accessBoundary": {
+    "accessBoundaryRules": [
+      {
+        "availableResource": "//storage.googleapis.com/projects/_/buckets/glean-assets",
+        "availablePermissions": [
+          "inRole:roles/storage.objectViewer",
+          "inRole:roles/storage.objectCreator"
+        ],
+        "availabilityCondition": {
+          "expression": "resource.name.startsWith('projects/_/buckets/glean-assets/objects/marketing/Blog Audios/') || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('marketing/Blog Audios/')"
+        }
+      }
+    ]
+  }
+}

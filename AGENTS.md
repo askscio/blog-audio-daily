@@ -1,0 +1,52 @@
+# Agent rules for this project
+
+Every 30 minutes (Glean automation): new, changed or republished-without-audio blog posts ->
+pronunciation review -> ElevenLabs -> MP3 -> `gs://glean-assets/marketing/Blog Audios/` -> Webflow Audio Link.
+See README.md (commands), docs/HANDOVER.md (setup, operations), docs/automation-instructions.md
+(the automation's exact instructions; update it when the automation changes).
+
+## Cloud Storage: no deletes, ever
+
+- Before any `gcloud` command, run `source scripts/safe-shell.sh` in the same shell.
+  It switches gcloud to a downscoped token that can read, list, and upload only inside
+  `gs://glean-assets/marketing/Blog Audios/`, and cannot delete (see `config/gcs-access-boundary.json`).
+- Work only in `gs://glean-assets/marketing/Blog Audios/`. Never read, list, write, or touch any other
+  folder in `glean-assets`, or any other bucket.
+- Never run `gcloud storage rm`, `gcloud storage mv`, `rsync --delete-unmatched-destination-objects`,
+  or `buckets delete` against any bucket.
+- Never call the Cloud Storage DELETE API. Upload with `ifGenerationMatch=0` (create only).
+- Never add `roles/storage.objectAdmin`, `roles/storage.admin`, `roles/storage.legacyBucketOwner`,
+  or any role containing `storage.objects.delete` to `config/gcs-access-boundary.json`, and never
+  widen its folder condition, without an explicit request from the user.
+
+## Credits and external writes
+
+- `npm run daily`, `node src/cli.js run`, and `node src/cli.js convert` spend ElevenLabs credits and
+  upload files. `node src/cli.js say` and `convert --local` spend credits (no upload). Run them only
+  when the user asks. `convert --dry-run` only reads Webflow.
+- `node src/cli.js dictionary --sync` writes to ElevenLabs (creates/updates the "Glean blog audio"
+  pronunciation dictionary). `run`, `convert` and `say` also sync it automatically when ipa/cmu entries
+  are in use. Run only when the user asks. `npm run dictionary` (no flag) is offline.
+- `npm test` is offline. `npm run check` makes no network calls. `transcript`, `terms`, `posts`,
+  `baseline`, and `plan` only read Webflow; `plan --check-bucket` also reads the folder.
+- Choose the baseline mode with the user: plain `baseline` marks posts without audio as done;
+  `baseline --with-audio-only` makes the daily run convert them (spends credits every day).
+- Dictionary edits apply to posts voiced from now on (default `REVOICE_ON_DICTIONARY_CHANGE=false`).
+  If it is `true`, an edit re-voices every post containing the term: run `npm run plan` and tell
+  the user which posts are affected before running anything paid.
+- Change `config/pronunciations.json` only through `node src/cli.js dictionary add '<json>'`
+  (add-only, validated). Add only unusual words: ones not said the way they are written. Never change
+  or remove existing entries unless the user asks. `review` only reads Webflow; `review --done`
+  writes `state/reviews.json` only.
+- `WEBFLOW_WRITEBACK=true` (the user asked for links to be written, 2026-12-07). Do not change it
+  without asking.
+- `relink --apply` and `relink --revert ... --apply` write Webflow Audio Links (live). Run them only
+  when the user asks; `relink` without `--apply` only reads.
+- Audio links must use https://assets.glean.com (SRE), never storage.googleapis.com.
+- Hand-picked conversions follow README "Convert posts by hand": review words, `dictionary add`
+  (unusual words only), `convert --dry-run`, `review --done`, then `convert` in batches of at most 5.
+  Run `review --done` and `convert` one after the other, never in parallel: `convert` reads the
+  reviews when it starts.
+- Hand-picked conversions count toward the daily limits. Tell the user when a batch fills the day,
+  because new posts then wait until local midnight.
+- Never print or commit `.env` values. Keep `npm test` passing; it includes the no-delete check.
