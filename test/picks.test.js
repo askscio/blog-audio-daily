@@ -75,8 +75,8 @@ test("convert --local: MP3 in out/ only; later convert uploads it without paying
 });
 
 test("automatic baseline keeps posts converted by hand before it", async () => {
-  const cfg = testConfig(tempDir());
-  const state = { items: [item(1, { lastPublished: "2020-01-01T00:00:00.000Z" }), item(2, { lastPublished: "2020-01-02T00:00:00.000Z" })] };
+  const cfg = testConfig(tempDir(), { AUTO_CONVERT_MAX_AGE_DAYS: "7" });
+  const state = { items: [item(1, { publishedOn: "2020-01-01T00:00:00.000Z" }), item(2, { publishedOn: "2020-01-02T00:00:00.000Z" })] };
   await withServices(state, async () => {
     await pick(cfg, ["post-1"]);
     const daily = await runDaily(cfg);

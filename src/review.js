@@ -17,19 +17,22 @@ import { listLivePosts } from "./webflow.js";
 import { analyzePost } from "./detect.js";
 import { findTermCandidates } from "./terms.js";
 import { loadManifest, loadReviews, saveReviews } from "./manifest.js";
-import { dictionaryFor, dueKind, matchesAny, baseline, AUTO_BASELINE_RECENT_MS } from "./pipeline.js";
+import { dictionaryFor, dueKind, matchesAny, baseline, autoBaselineWindowMs, notEligibleReason } from "./pipeline.js";
 
 export function pendingTerms(a, dictionary) {
   return findTermCandidates([{ slug: a.slug, narration: a.narration }], dictionary).map(({ term, count, example }) => ({ term, count, example }));
 }
 
-/** Posts due for audio (or the given targets) not yet reviewed for their current text. Webflow read only. */
-export async function dueForReview(cfg, { only = null } = {}) {
+/**
+ * Posts due for audio (or the given targets) not yet reviewed for their current text. Webflow read
+ * only. Old posts that will not be converted automatically (AUTO_CONVERT_MAX_AGE_DAYS) are left out.
+ */
+export async function dueForReview(cfg, { only = null, now = Date.now() } = {}) {
   const dictionary = dictionaryFor(cfg);
   let manifest = loadManifest(cfg.dirs.state);
   // No state yet: list what the first run's automatic baseline leaves due (nothing is saved).
   if (!manifest?.baselineAt && cfg.autoBaseline) {
-    manifest = (await baseline(cfg, { keepRecentWithoutAudioMs: AUTO_BASELINE_RECENT_MS, save: false })).manifest;
+    manifest = (await baseline(cfg, { keepRecentWithoutAudioMs: autoBaselineWindowMs(cfg), save: false, now })).manifest;
   }
   const reviews = loadReviews(cfg.dirs.state);
   const posts = await listLivePosts(cfg);
@@ -44,6 +47,7 @@ export async function dueForReview(cfg, { only = null } = {}) {
     if (a.error) continue;
     const kind = only?.length ? "picked" : manifest ? dueKind(cfg, a, manifest) : null;
     if (!kind || reviews[a.id]?.textHash === a.textHash) continue;
+    if (kind !== "picked" && notEligibleReason(cfg, a, kind, manifest, now)) continue;
     due.push({
       id: a.id,
       slug: a.slug,

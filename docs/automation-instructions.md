@@ -19,11 +19,11 @@ Glean, update this file too.
 ## Instructions (paste exactly)
 
 ```text
-Blog audio job for this project folder (every 30 minutes). Before any post is voiced, add its unusual words to the pronunciation dictionary, so no credits are spent on audio that must be redone.
+Blog audio job for this project folder (every 2 hours). Before any post is voiced, add its unusual words to the pronunciation dictionary, so no credits are spent on audio that must be redone.
 
 1. Run: node src/cli.js review --json
-   It lists posts that need audio (new, text changed, or republished without audio) and have not had a pronunciation review. If the list is empty, go to step 4.
-2. For each listed post, newest first, at most 5 per run:
+   It lists posts that need audio (new, text changed, or republished without audio) and have not had a pronunciation review. Old posts that will not be converted (published more than 7 days ago, no audio) are already left out. If the list is empty, go to step 4.
+2. For each listed post, newest first (all of them; there is no limit on word checks, only on conversions):
    a. Read its "text" and its "pendingTerms" (words a heuristic flagged; it misses plain names, so read the whole text).
    b. Find the unusual words: words a standard English voice would NOT say the way they are written. Examples: an acronym said as a word (RAG -> "rag"), a brand or product with an unusual pronunciation (NVIDIA), a non-English name, a term with symbols or punctuation (Glean:GO).
       Skip everything said as written: ordinary words, acronyms spelled letter by letter (AI, API, CRM), and names read as spelled. Do not add these anywhere.
@@ -45,9 +45,8 @@ Rules:
 
 ## Notes
 
-- The instructions' first line still says "(every 30 minutes)". It is only a label; the
-  schedule above is what counts. Keep the text as it is, so it matches the live automation.
-
+- Last changed 2026-12-08: no limit on word checks (limits apply to conversions only), old
+  posts left out of the word check, label "every 2 hours".
 - Replacing the instructions of an existing automation can switch it to **paused**. After any
   edit, check that the status is still **active**.
 - The automation reviews words itself (steps 1 to 3), so posts are not held as `needs-review`

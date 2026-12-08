@@ -50,7 +50,7 @@ function lazyElevenDictionary(cfg, dictionary) {
  *                  (within the run limits, newest first).
  * Posts converted by hand before the baseline keep their entries; with --replace,
  * posts this job uploaded for the current text keep theirs too.
- *   keepRecentWithoutAudioMs  also leave posts without audio that were published within
+ *   keepRecentWithoutAudioMs  also leave posts without audio whose publication date is within
  *                  this window (automatic baseline: posts caught mid-handover still get audio).
  *   save           false: build it without writing state (plan / dry run).
  */
@@ -78,7 +78,7 @@ export async function baseline(cfg, { replace = false, withAudioOnly = false, ke
       const prev = kept[a.id] || previous[a.id];
       manifest.items[a.id] = prev.hash === a.hash && !prev.textHash ? { ...prev, textHash: a.textHash } : prev;
       keptConverted += 1;
-    } else if (!a.audioUrl && (withAudioOnly || (keepRecentWithoutAudioMs && Date.parse(a.lastPublished || "") >= now - keepRecentWithoutAudioMs))) {
+    } else if (!a.audioUrl && (withAudioOnly || (keepRecentWithoutAudioMs && Date.parse(a.publishedOn || "") >= now - keepRecentWithoutAudioMs))) {
       leftForDaily += 1;
     } else {
       recordItem(manifest, a, "baseline");
@@ -88,8 +88,11 @@ export async function baseline(cfg, { replace = false, withAudioOnly = false, ke
   return { livePosts: posts.length, recorded: Object.keys(manifest.items).length, keptConverted, leftForDaily, skipped, manifest };
 }
 
-// Automatic baseline (no state/): posts without audio published this recently stay due.
-export const AUTO_BASELINE_RECENT_MS = 2 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Automatic baseline (no state/): posts without audio that still qualify for audio
+// (publication date within AUTO_CONVERT_MAX_AGE_DAYS) stay due.
+export const autoBaselineWindowMs = (cfg) => cfg.autoConvertMaxAgeDays * DAY_MS;
 
 const IN_BUCKET = new Set(["uploaded", "found-in-bucket"]);
 
@@ -115,6 +118,24 @@ export function dueKind(cfg, a, manifest, { only = null, force = false } = {}) {
   if (kind !== "unchanged") return kind;
   if (cfg.audioForRepublished && !only?.length && republishedWithoutAudio(a, manifest, cfg)) return "republished";
   return null;
+}
+
+/**
+ * Should a due post get audio automatically? Decided before any word check or spend, so a
+ * bulk (re)publish of old posts costs nothing:
+ *   forced       always (converted by hand)
+ *   changed      if the post already has audio (any age), else like new
+ *   new / republished  if its publication date is within AUTO_CONVERT_MAX_AGE_DAYS
+ * Returns null when it qualifies, else the reason it does not.
+ */
+export function notEligibleReason(cfg, a, kind, manifest, now = Date.now()) {
+  if (kind === "forced") return null;
+  if (kind === "changed" && (a.audioUrl || IN_BUCKET.has(manifest?.items?.[a.id]?.status))) return null;
+  const published = Date.parse(a.publishedOn || "");
+  if (Number.isFinite(published) && published >= now - cfg.autoConvertMaxAgeDays * DAY_MS) return null;
+  return a.publishedOn
+    ? `published ${String(a.publishedOn).slice(0, 10)}, more than ${cfg.autoConvertMaxAgeDays} days ago`
+    : "no publication date";
 }
 
 /**
@@ -190,7 +211,7 @@ export async function inventory(cfg, { search = [] } = {}) {
  *   skipReview   convert even if the post's words were not reviewed (convert --no-review).
  */
 export async function runDaily(cfg, opts = {}) {
-  const { dryRun = false, only = null, force = false, allowNoBaseline = false, localOnly = false, skipReview = false } = opts;
+  const { dryRun = false, only = null, force = false, allowNoBaseline = false, localOnly = false, skipReview = false, now = Date.now() } = opts;
   const checkBucket = localOnly ? false : (opts.checkBucket ?? !dryRun);
   const startedAt = new Date().toISOString();
 
@@ -212,7 +233,7 @@ export async function runDaily(cfg, opts = {}) {
     // published in the last 2 days. A dry run only shows what would happen.
     let autoBaseline = null;
     if (needsBaseline) {
-      autoBaseline = await baseline(cfg, { keepRecentWithoutAudioMs: AUTO_BASELINE_RECENT_MS, save: !dryRun });
+      autoBaseline = await baseline(cfg, { keepRecentWithoutAudioMs: autoBaselineWindowMs(cfg), save: !dryRun, now });
       manifest = autoBaseline.manifest;
     }
     // END: automatic baseline
@@ -224,9 +245,10 @@ export async function runDaily(cfg, opts = {}) {
       posts = posts.filter((p) => matchesAny(p, only)).sort((x, y) => order(x) - order(y));
     }
 
-    const totals = { livePosts: posts.length, unchanged: 0, changed: 0, new: 0, republished: 0, forced: 0 };
+    const totals = { livePosts: posts.length, unchanged: 0, changed: 0, new: 0, republished: 0, forced: 0, notEligible: 0 };
     const results = [];
     const candidates = [];
+    const notEligible = [];
     let backfilled = 0;
     for (const post of posts) {
       const a = analyzePost(post, dictionary);
@@ -235,6 +257,13 @@ export async function runDaily(cfg, opts = {}) {
         continue;
       }
       const kind = dueKind(cfg, a, manifest, { only, force }) ?? "unchanged";
+      // Old posts (re)published: no word check, no audio. Recorded, so each counts once per (re)publish.
+      const reason = kind !== "unchanged" && notEligibleReason(cfg, a, kind, manifest, now);
+      if (reason) {
+        totals.notEligible += 1;
+        notEligible.push({ a, kind, reason });
+        continue;
+      }
       totals[kind] += 1;
       if (kind !== "unchanged") candidates.push({ a, kind });
       // START: backfill textHash on entries recorded before it existed (same spoken text)
@@ -245,7 +274,8 @@ export async function runDaily(cfg, opts = {}) {
       }
       // END: backfill textHash
     }
-    if (backfilled && !dryRun && !localOnly) saveManifest(cfg.dirs.state, manifest);
+    if (!dryRun && !localOnly) for (const { a } of notEligible) recordItem(manifest, a, "not-eligible");
+    if ((backfilled || notEligible.length) && !dryRun && !localOnly) saveManifest(cfg.dirs.state, manifest);
     // Hand-picked posts keep the given order; the daily run takes the newest first.
     if (!only?.length) candidates.sort((x, y) => String(y.a.lastPublished || "").localeCompare(String(x.a.lastPublished || "")));
 
@@ -298,12 +328,16 @@ export async function runDaily(cfg, opts = {}) {
         : dictionaryStatus(cfg, dictionary);
     const report = summarize({ startedAt, dryRun, checkBucket, localOnly, totals, results, spend, elevenDictionary });
     report.today = { posts: day.posts, chars: day.chars, maxPosts: cfg.limits.maxPostsPerDay, maxChars: cfg.limits.maxCharsPerDay };
+    report.maxAgeDays = cfg.autoConvertMaxAgeDays;
+    if (notEligible.length) {
+      report.notEligible = notEligible.map(({ a, kind, reason }) => ({ id: a.id, slug: a.slug, kind, chars: a.chars, reason }));
+    }
     if (autoBaseline) {
       const { livePosts, recorded, keptConverted, leftForDaily } = autoBaseline;
-      report.autoBaseline = { livePosts, recorded, keptConverted, leftForDaily, skipped: autoBaseline.skipped.length };
+      report.autoBaseline = { livePosts, recorded, keptConverted, leftForDaily, skipped: autoBaseline.skipped.length, windowDays: cfg.autoConvertMaxAgeDays };
     }
     // Frequent runs: no report file when there was nothing to do (the summary still prints).
-    if (dryRun || results.length || autoBaseline) writeReport(cfg.dirs.runs, report);
+    if (dryRun || results.length || autoBaseline || notEligible.length) writeReport(cfg.dirs.runs, report);
     return report;
   } finally {
     release();
@@ -465,10 +499,18 @@ export function formatSummary(report) {
     ...(report.autoBaseline
       ? [
           `  BASELINE: no state found, so ${report.dryRun ? "the next run records" : "recorded"} ${report.autoBaseline.recorded} of ${report.autoBaseline.livePosts} live posts as done (no audio made for them)` +
-            (report.autoBaseline.leftForDaily ? `; ${report.autoBaseline.leftForDaily} published in the last 2 days without audio stay due` : ""),
+            (report.autoBaseline.leftForDaily
+              ? `; ${report.autoBaseline.leftForDaily} without audio published in the last ${report.autoBaseline.windowDays ?? "few"} days stay due`
+              : ""),
         ]
       : []),
     `  live posts ${t.livePosts} | unchanged ${t.unchanged} | changed ${t.changed} | new ${t.new}${t.republished ? ` | republished without audio ${t.republished}` : ""}${t.forced ? ` | forced ${t.forced}` : ""}`,
+    ...(t.notEligible
+      ? [
+          `  old posts not converted ${t.notEligible} (new, republished or edited, but published more than ${report.maxAgeDays ?? "?"} days ago and no audio; ` +
+            `${report.dryRun ? "they would be recorded as done" : "recorded as done"}; convert by hand if wanted)`,
+        ]
+      : []),
     report.dryRun
       ? `  would convert ${t.wouldConvert} (~${t.charsBudgetUsed.toLocaleString()} characters)${t.wouldReuseLocal ? ` | would upload local MP3 ${t.wouldReuseLocal}` : ""} | already in bucket ${t.alreadyInBucket}${held} | deferred ${t.deferred} | skipped ${t.skipped}`
       : report.localOnly

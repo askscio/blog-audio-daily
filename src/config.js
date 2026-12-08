@@ -36,6 +36,11 @@ export const DEFAULTS = {
   MAX_POST_CHARS: "50000",
   // A post published again without a text change, that still has no audio, gets audio.
   AUDIO_FOR_REPUBLISHED: "true",
+  // Decided before any word check or spend: new and republished posts get audio automatically
+  // only if their publication date is within this many days, so a bulk republish of old posts
+  // costs nothing. A post with audio whose text changed is re-voiced at any age. Posts
+  // converted by hand always qualify.
+  AUTO_CONVERT_MAX_AGE_DAYS: "7",
   // A post is voiced only after its words were reviewed for pronunciation
   // (`review` + `dictionary add` for unusual words + `review --done`).
   REVIEW_BEFORE_CONVERT: "true",
@@ -157,6 +162,7 @@ export function loadConfig(env = process.env, { need = "all", root = ROOT } = {}
       writeback: writeback === "true",
     },
     audioForRepublished: bool("AUDIO_FOR_REPUBLISHED"),
+    autoConvertMaxAgeDays: positiveInt("AUTO_CONVERT_MAX_AGE_DAYS", get("AUTO_CONVERT_MAX_AGE_DAYS"), problems),
     reviewBeforeConvert: bool("REVIEW_BEFORE_CONVERT"),
     revoiceOnDictionaryChange: bool("REVOICE_ON_DICTIONARY_CHANGE"),
     autoBaseline: bool("AUTO_BASELINE"),

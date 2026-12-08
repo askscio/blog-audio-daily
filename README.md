@@ -4,10 +4,12 @@ Adds narrated audio to glean.com blog posts. Every 2 hours a Glean automation (G
 desktop app on a Mac):
 
 1. finds live Webflow posts that are **new**, whose **written text changed**, or that were
-   **republished without audio**;
+   **republished without audio**, and keeps only those that should get audio: a **publication
+   date within the last 7 days**, or a text change on a post that **already has audio**. Old
+   posts that someone bulk-publishes get no word check and no audio;
 2. reviews each one's **unusual words** (not said the way they are written) and adds them to
    the pronunciation dictionary **before** any audio is made, so no credits go on audio that
-   must be redone;
+   must be redone (no limit on word checks; the limits below apply to conversions only);
 3. narrates it with ElevenLabs (`eleven_v4`), uploads the MP3 to
    `gs://glean-assets/marketing/Blog Audios/`, and writes
    `https://assets.glean.com/marketing/Blog%20Audios/<file>` into the post's **Audio Link**.
@@ -26,7 +28,9 @@ flowchart LR
     A[Webflow: live posts] --> B[Narration text]
     B --> C{Due? new / text changed / republished without audio}
     C -- no --> Z[Skip: no credits]
-    C -- yes --> R{Words reviewed?}
+    C -- yes --> E{Published in the last 7 days, or has audio and the text changed?}
+    E -- no --> Y[Old post: recorded as done, no word check, no audio]
+    E -- yes --> R{Words reviewed?}
     R -- no --> H[Held: needs-review]
     R -- yes --> L{Within run and daily limits?}
     L -- no --> W[Deferred to next run or day]
@@ -45,16 +49,25 @@ flowchart LR
   embeds and `{{component}}` tokens are stripped first (rules in `src/narration.js`), so edits
   that would not change the audio cost nothing. Dictionary edits do not re-voice posts that
   already have audio (`REVOICE_ON_DICTIONARY_CHANGE=false`).
-- **Republished posts:** a post published again without a text change gets audio only if it
-  has none (`AUDIO_FOR_REPUBLISHED=true`).
+- **Which posts get audio automatically** (decided before any word check or spend, by the
+  post's own **Publication Date** field, not the date it was last published):
+  - new posts, and posts republished without audio (`AUDIO_FOR_REPUBLISHED=true`): only if the
+    publication date is within `AUTO_CONVERT_MAX_AGE_DAYS` (7) days;
+  - a post whose text changed: if it already has audio (any age), else as above;
+  - hand-picked `convert`: always.
+
+  Others (old posts published for the first time, republished or edited in bulk) are counted
+  as "old posts not converted", recorded as done, and listed in the run report; they show up
+  again only if they are published again. A post first published with an old publication date
+  (back-dated) also needs converting by hand.
 - **Review gate:** a due post is held as `needs-review` (nothing spent) until its words were
   reviewed (`REVIEW_BEFORE_CONVERT=true`). See [Pronunciation review](#pronunciation-review-before-converting).
 - **File names:** `marketing/Blog Audios/<slug>-<hash>.mp3`, where the hash is of the spoken
   text. A new version of a post gets a new file; old files stay.
 - **Baseline:** the list of posts already handled (`state/manifest.json`). With no state (new
   owner, new Mac), the first run creates it automatically (`AUTO_BASELINE=true`): every live
-  post is recorded as done, except posts without audio published in the last 2 days, which
-  stay due. `plan` and `review` show this without saving anything. `npm run baseline` does
+  post is recorded as done, except posts without audio whose publication date is within
+  `AUTO_CONVERT_MAX_AGE_DAYS` (7 days), which stay due. `plan` and `review` show this without saving anything. `npm run baseline` does
   the same by hand; `AUTO_BASELINE=false` makes runs refuse until it was run.
 - **Spend guards:** per run at most `MAX_POSTS_PER_RUN` (5) posts and `MAX_CHARS_PER_RUN`
   (150,000 characters). Per local day, across all runs, at most `MAX_POSTS_PER_DAY` (10) posts
@@ -191,6 +204,10 @@ the narrator's sound for newly voiced posts; old MP3s are not regenerated.
 
 ## Convert posts by hand (older posts, tests)
 
+Every post live on 2026-12-08 (365) had its words checked once and is recorded as reviewed
+(`state/reviews.json`), with their unusual words in the dictionary. Converting one of them
+needs no new word check unless its text changed since; `review` lists only what is left.
+
 ```sh
 npm run posts -- --missing                         # posts without audio, newest first, with length
 node src/cli.js review --json <slugs> > out/review.json
@@ -314,6 +331,7 @@ the automatic baseline plus the bucket check make it unnecessary.
 | `Unable to create private file ... credentials.db` | Sandbox blocks writes to `~/.config/gcloud` | The automation needs Full access; in chat, allow write access to `~/.config/gcloud` |
 | `could not write config file .git/config: Operation not permitted` | Sandbox protects `.git/config` | Run that git command with escalated permission |
 | Posts stay `needs-review` | Automation paused, or its review step failed | Check the automation is active; review by hand |
+| `old posts not converted N` | New/republished/edited posts whose Publication Date is more than `AUTO_CONVERT_MAX_AGE_DAYS` ago and have no audio (listed under `notEligible` in the run report) | Expected after a bulk republish. Convert by hand if wanted |
 | `deferred ... daily limit reached` | `MAX_POSTS_PER_DAY` / `MAX_CHARS_PER_DAY` reached (hand-picked posts count) | Wait for local midnight, or raise the limit in `.env` |
 | `WEBFLOW LINK NOT LIVE: ... other unpublished edits` | The post has someone's unpublished edits | Link is saved; publish the post in Webflow when the editor agrees |
 | `WEBFLOW LINK NOT LIVE: published the post, but ...` | Webflow slow to publish | Check the page later; publish in Webflow if still missing |

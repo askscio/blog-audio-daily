@@ -1,6 +1,7 @@
 # Agent rules for this project
 
-Every 2 hours (Glean automation; the user can also run it by hand): new, changed or republished-without-audio blog posts ->
+Every 2 hours (Glean automation; the user can also run it by hand): new, changed or republished-without-audio blog posts
+(only English posts are read; only posts published in the last 7 days, or changed posts that have audio) ->
 pronunciation review -> ElevenLabs -> MP3 -> `gs://glean-assets/marketing/Blog Audios/` -> Webflow Audio Link.
 See README.md (commands, setup, troubleshooting), docs/HANDOVER.md (plain-language handover with
 the setup prompt), docs/automation-instructions.md
@@ -20,7 +21,7 @@ the setup prompt), docs/automation-instructions.md
   2. `source scripts/safe-shell.sh && gcs_safe_status` shows the folder list as allowed. If gcloud
      needs a sign-in, the user runs `gcloud auth login <them>@glean.com` in their own Terminal.
   3. `npm run plan` works. No `state/` is fine: the first run records every live post as done
-     (automatic baseline; posts published in the last 2 days without audio stay due). Tell the
+     (automatic baseline; posts without audio published in the last 7 days stay due). Tell the
      user. Do not run `npm run baseline` yourself.
 - Ask the user to confirm that no other copy of this automation is active (the previous owner's).
   Two copies voice the same posts twice.
@@ -69,6 +70,9 @@ the setup prompt), docs/automation-instructions.md
   (unusual words only), `convert --dry-run`, `review --done`, then `convert` in batches of at most 5.
   Run `review --done` and `convert` one after the other, never in parallel: `convert` reads the
   reviews when it starts.
+- Old posts (publication date more than `AUTO_CONVERT_MAX_AGE_DAYS`, 7, days ago, no audio) are not
+  converted automatically, even when someone bulk-republishes them. Do not change that setting or
+  convert them without the user asking. Limits apply to conversions only; word checks have none.
 - Hand-picked conversions count toward the daily limits. Tell the user when a batch fills the day,
   because new posts then wait until local midnight.
 - Never print or commit `.env` values. Keep `npm test` passing; it includes the no-delete check.

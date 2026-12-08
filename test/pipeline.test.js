@@ -38,13 +38,15 @@ test("AUTO_BASELINE=false: refuses to run before a baseline exists", async () =>
 });
 
 test("no state: the first run records live posts as done; only recent posts without audio stay due", async () => {
-  const cfg = testConfig(tempDir());
+  const cfg = testConfig(tempDir(), { AUTO_CONVERT_MAX_AGE_DAYS: "7" });
   const linked = "https://assets.glean.com/marketing/Blog%20Audios/post-2-abc.mp3";
+  const now = new Date().toISOString();
   const state = {
     items: [
-      item(1, { lastPublished: "2020-01-01T00:00:00.000Z" }), // old, no audio: recorded as done
-      item(2, { lastPublished: "2020-01-02T00:00:00.000Z", audioUrl: linked }), // has audio: done
-      item(3, { lastPublished: new Date(Date.now() - 60 * 60 * 1000).toISOString() }), // 1 hour ago, no audio: due
+      // Old, no audio, republished just now (a bulk republish): recorded as done.
+      item(1, { publishedOn: "2020-01-01T00:00:00.000Z", lastPublished: now }),
+      item(2, { publishedOn: "2020-01-02T00:00:00.000Z", audioUrl: linked }), // has audio: done
+      item(3, { publishedOn: new Date(Date.now() - 60 * 60 * 1000).toISOString() }), // published 1 hour ago, no audio: due
     ],
   };
   await withServices(state, async () => {
@@ -58,10 +60,10 @@ test("no state: the first run records live posts as done; only recent posts with
     assert.equal(state.tts.length, 0);
 
     const run = await runDaily(cfg);
-    assert.deepEqual(run.autoBaseline, { livePosts: 3, recorded: 2, keptConverted: 0, leftForDaily: 1, skipped: 0 });
+    assert.deepEqual(run.autoBaseline, { livePosts: 3, recorded: 2, keptConverted: 0, leftForDaily: 1, skipped: 0, windowDays: 7 });
     assert.equal(run.totals.uploaded, 1);
     assert.equal(state.tts.length, 1, "only the recent post is voiced");
-    assert.match(formatSummary(run), /BASELINE: no state found, so recorded 2 of 3 live posts as done .*1 published in the last 2 days without audio stay due/);
+    assert.match(formatSummary(run), /BASELINE: no state found, so recorded 2 of 3 live posts as done .*1 without audio published in the last 7 days stay due/);
     assert.ok(loadManifest(cfg.dirs.state).baselineAt);
     assert.ok(run.reportFile, "the automatic baseline is reported in a run file");
 

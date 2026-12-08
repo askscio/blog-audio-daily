@@ -19,8 +19,12 @@ those audio files for you:
 - It then makes the audio with ElevenLabs, saves the MP3 file, and adds the audio link to the
   post in Webflow, so the player appears on the blog.
 
-Older posts that never had audio are not done automatically. You can ask Glean to convert
-them whenever you like (see "Everyday use").
+Only posts published in the **last 7 days** get audio automatically (by the post's
+Publication Date in Webflow). If someone republishes a lot of old posts at once, the job
+leaves them alone: no word checks, no cost. A post that already has audio and whose text is
+edited gets fresh audio. Older posts without audio are not done automatically; you can ask
+Glean to convert them whenever you like (see "Everyday use"). Their unusual words are already
+in the pronunciation list (all 365 posts were checked on 8 December 2026).
 
 ## Before you start
 
@@ -62,7 +66,7 @@ I'm taking over the blog audio job (glean.com blog posts -> narrated MP3s). Set 
 
 You do not need any files from the previous owner. When the job starts with no history, its
 first run treats every post already on the blog as done (no audio is made for them), and
-handles new posts from then on. Posts published in the last 2 days without audio still get it.
+handles new posts from then on. Posts published in the last 7 days without audio still get it.
 
 ## Everyday use
 
@@ -102,6 +106,7 @@ post's audio again.
 | "gcloud login ... is not usable" or "Reauthentication failed" | Your Google sign-in expired (this happens every so often) | Open Terminal and run `gcloud auth login <you>@glean.com`, then sign in in your browser. The audio already made is uploaded on the next run, with no new cost |
 | "WEBFLOW LINK NOT LIVE ... other unpublished edits" | Someone is editing that post in Webflow and has not published yet, so the job did not publish their changes | The audio link is saved. It appears when the post is published in Webflow |
 | "deferred ... daily limit reached" | The day's limit is used up | Nothing. It continues after midnight |
+| "old posts not converted", or a post you expected has no audio | Its Publication Date in Webflow is more than 7 days ago (for example an old post republished, or a new post with a back-dated date) | Ask Glean: "Convert <post link>." |
 | "held for pronunciation review" for a long time | The automation is paused or its word check failed | Ask Glean: "Check the blog audio automation and fix it." |
 | The automation shows **paused** | Editing an automation can pause it | Set it back to active in Automations |
 | Anything else | | Ask Glean in the `blog-audio-daily` chat: "The blog audio run failed with: <paste the message>. What should I do?" |

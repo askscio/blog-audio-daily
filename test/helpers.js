@@ -36,6 +36,8 @@ export function testConfig(dir, extra = {}) {
     // Most tests are about converting; review.test.js turns the review gate on.
     REVIEW_BEFORE_CONVERT: "false",
     WEBFLOW_CONFIRM_WAIT_MS: "0",
+    // Fixture posts are dated 2026-11; eligibility.test.js tests the real 7-day rule.
+    AUTO_CONVERT_MAX_AGE_DAYS: "36500",
     ...extra,
   };
   const { cfg, problems } = loadConfig(env, { need: "all" });
@@ -45,17 +47,20 @@ export function testConfig(dir, extra = {}) {
 
 const sentence = (n) => `Post ${n} explains how enterprise search helps teams find answers faster. `;
 
-export function item(n, { slug, html, draft = false, archived = false, lastPublished, audioUrl = "" } = {}) {
+export function item(n, { slug, html, draft = false, archived = false, lastPublished, publishedOn, audioUrl = "" } = {}) {
+  const day = `2026-11-${String(n).padStart(2, "0")}T00:00:00.000Z`;
   return {
     id: n.toString(16).padStart(24, "0"),
     isDraft: draft,
     isArchived: archived,
-    lastPublished: lastPublished || `2026-11-${String(n).padStart(2, "0")}T00:00:00.000Z`,
+    lastPublished: lastPublished || day,
     fieldData: {
       name: `Post ${n}`,
       slug: slug || `post-${n}`,
       article: html || `<h2>Heading ${n}</h2><p>${sentence(n).repeat(4)}</p>`,
       "testing-audio-link": audioUrl,
+      // The post's own date; stays the same when the post is republished.
+      "publication-date": publishedOn || day,
     },
   };
 }
