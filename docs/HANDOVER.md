@@ -42,7 +42,7 @@ Older posts are converted by hand, in chat or with the CLI (section 7).
 | Google Cloud Storage, bucket `glean-assets` | A glean.com Google account with `roles/storage.objectViewer` and `roles/storage.objectCreator` on `marketing/Blog Audios/` | The bucket belongs to another team. Ask the bucket owner or SRE. The job never needs more than this |
 | assets.glean.com | Serves the same files as the bucket folder | SRE. They require assets.glean.com links, never storage.googleapis.com |
 | Glean desktop app | Automations, plus chat for hand conversions | Each owner's own app and login |
-| GitHub | The code: `askscio/blog-audio-daily` (to be created, section 10) | `askscio` org. The old Vercel app is `askscio/blog-audio`; this job reuses its narration rules |
+| GitHub | The code: [`askscio/blog-audio-daily`](https://github.com/askscio/blog-audio-daily) (private, created 2026-12-08) | `askscio` org. The old Vercel app is `askscio/blog-audio`; this job reuses its narration rules |
 
 Keys live only in `.env` (gitignored) and the team password manager. Never put them in git,
 chat, tickets or docs.
@@ -79,7 +79,7 @@ which `relink --revert` can restore.
 
 ## 4. Handing over (current owner)
 
-1. Put the code on GitHub (section 10) and give the new owner access.
+1. Give the new owner access to `askscio/blog-audio-daily` (section 10).
 2. Put the four keys (`WEBFLOW_API_TOKEN`, `WEBFLOW_COLLECTION_ID`, `ELEVENLABS_API_KEY`,
    `ELEVENLABS_VOICE_ID`) in the team password manager. Move them to team-owned accounts if
    they are personal.
@@ -223,11 +223,12 @@ Trade-offs: no Mac or person involved, but no word review before voicing, and st
 the Actions cache. Not yet tested: whether Google's token downscoping accepts federated GitHub
 tokens. Check on the first manual run.
 
-## 10. Putting the code on GitHub (plan)
+## 10. The code on GitHub
 
-Recommended: a new **private** repository `askscio/blog-audio-daily`. Keep the old Vercel app
-in `askscio/blog-audio` as it is: separate history, and no risk of triggering its Vercel
-deploys.
+The code is in the **private** repository
+[`askscio/blog-audio-daily`](https://github.com/askscio/blog-audio-daily) (pushed 2026-12-08,
+branch `main`). The old Vercel app stays in `askscio/blog-audio`: separate history, and no
+risk of triggering its Vercel deploys.
 
 What goes in git: `src/`, `test/`, `scripts/`, `config/`, `docs/`, `.github/`, `README.md`,
 `AGENTS.md`, `.env.example`, `.gitignore`, `package.json`, `package-lock.json`.
@@ -235,7 +236,7 @@ What goes in git: `src/`, `test/`, `scripts/`, `config/`, `docs/`, `.github/`, `
 What stays out (already in `.gitignore`): `.env`, `state/`, `out/` (MP3 copies and review
 files with post text), `runs/`, `logs/`, `.gcloud-safe/`, `node_modules/`, `*.mp3`.
 
-Steps, run in this folder by the current owner:
+How it was pushed (repeat these steps if you ever start a fresh repository):
 
 ```sh
 npm test && npm run check                     # must pass
