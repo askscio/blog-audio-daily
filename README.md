@@ -1,6 +1,6 @@
 # Blog audio
 
-Adds narrated audio to glean.com blog posts. Every 30 minutes a Glean automation (Glean
+Adds narrated audio to glean.com blog posts. Every 2 hours a Glean automation (Glean
 desktop app on a Mac):
 
 1. finds live Webflow posts that are **new**, whose **written text changed**, or that were
@@ -249,12 +249,12 @@ puts them back.
 
 ## Where it runs
 
-- **Glean automation on a Mac** (current): "Blog audio: new & changed posts (every 30 min)",
-  `*/30 * * * *` Asia/Kolkata. It reviews words for due posts, then runs
+- **Glean automation on a Mac** (current): "Blog audio: new & changed posts (every 2 hours)",
+  `0 */2 * * *` Asia/Kolkata ("Run now" in Glean runs it at once). It reviews words for due posts, then runs
   `bash scripts/daily.sh`. Runs only while the Glean app is open and the Mac is awake; a
   missed run happens when it opens again. How to recreate it: [docs/HANDOVER.md](docs/HANDOVER.md).
 - **No on-publish trigger:** Webflow webhooks need a public HTTPS endpoint, which a Mac does
-  not have. The 30-minute schedule is the substitute.
+  not have. The 2-hour schedule, plus "Run now", is the substitute.
 - **GitHub Actions** (`.github/workflows/daily.yml`): optional, inactive until keyless sign-in
   (Workload Identity Federation) is set up. Never run it alongside the Mac automation. See
   [GitHub Actions (optional)](#github-actions-optional).

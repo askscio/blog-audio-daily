@@ -11,7 +11,7 @@ developer: Glean does the technical steps, and this guide tells you what to ask 
 Every blog post on glean.com can have a "Listen to this article" audio version. This job makes
 those audio files for you:
 
-- Every 30 minutes, Glean checks the blog for posts that are **new**, whose **text changed**,
+- Every 2 hours, Glean checks the blog for posts that are **new**, whose **text changed**,
   or that were **published again without audio**.
 - Before making audio, it checks the post for **unusual words**: words a voice would say wrong,
   such as "APAC" or a person's name. It adds those to a pronunciation list so the voice gets
@@ -73,6 +73,7 @@ Things you can ask Glean, in a chat opened on the `blog-audio-daily` folder:
 
 | You want to | Ask Glean |
 |---|---|
+| Get audio for a new post now, without waiting up to 2 hours | Open **Automations**, pick "Blog audio", and click **Run now**. Or ask: "Run the blog audio automation now." |
 | See which posts have no audio | "Show me the blog posts without audio, newest first, with their length and cost." |
 | Convert older posts | "Convert these posts: <post link or slug>, <post link or slug>. Check their unusual words first." |
 | Fix a word the voice says wrong | "In <post link>, the voice says '<word>' wrong. It should sound like '<how it sounds>'. Add it to the pronunciation list and make the audio again." |

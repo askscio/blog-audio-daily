@@ -6,9 +6,9 @@ Glean, update this file too.
 
 | Setting | Value |
 |---|---|
-| Name | Blog audio: new & changed posts (every 30 min) |
+| Name | Blog audio: new & changed posts (every 2 hours) |
 | Folder (repository) | the clone of this repository |
-| Schedule | `*/30 * * * *` |
+| Schedule | `0 */2 * * *` (every 2 hours, on the hour; changed from every 30 minutes on 2026-12-08). Run it by hand any time with "Run now" |
 | Timezone | Asia/Kolkata |
 | Access | Full access (headless runs cannot answer approval prompts; the upload needs gcloud to write `~/.config/gcloud`) |
 | Missed runs | Run one catch-up run |
@@ -44,6 +44,9 @@ Rules:
 ```
 
 ## Notes
+
+- The instructions' first line still says "(every 30 minutes)". It is only a label; the
+  schedule above is what counts. Keep the text as it is, so it matches the live automation.
 
 - Replacing the instructions of an existing automation can switch it to **paused**. After any
   edit, check that the status is still **active**.

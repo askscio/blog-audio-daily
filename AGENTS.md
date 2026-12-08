@@ -1,6 +1,6 @@
 # Agent rules for this project
 
-Every 30 minutes (Glean automation): new, changed or republished-without-audio blog posts ->
+Every 2 hours (Glean automation; the user can also run it by hand): new, changed or republished-without-audio blog posts ->
 pronunciation review -> ElevenLabs -> MP3 -> `gs://glean-assets/marketing/Blog Audios/` -> Webflow Audio Link.
 See README.md (commands, setup, troubleshooting), docs/HANDOVER.md (plain-language handover with
 the setup prompt), docs/automation-instructions.md
@@ -9,7 +9,7 @@ the setup prompt), docs/automation-instructions.md
 ## Recreating the Glean automation (new owner or new Mac)
 
 - Use the settings and instructions in `docs/automation-instructions.md` exactly: Full access,
-  `*/30 * * * *` Asia/Kolkata, missed runs: run, memory off, this folder as the repository.
+  `0 */2 * * *` Asia/Kolkata, missed runs: run, memory off, this folder as the repository.
   Do not rewrite or shorten the instructions.
 - The user may not be a developer (docs/HANDOVER.md). Explain each step in plain words.
 - Never ask for the keys in chat or print them: copy `.env.example` to `.env`, open it with
