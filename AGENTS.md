@@ -5,6 +5,22 @@ pronunciation review -> ElevenLabs -> MP3 -> `gs://glean-assets/marketing/Blog A
 See README.md (commands), docs/HANDOVER.md (setup, operations), docs/automation-instructions.md
 (the automation's exact instructions; update it when the automation changes).
 
+## Recreating the Glean automation (new owner or new Mac)
+
+- Use the settings and instructions in `docs/automation-instructions.md` exactly: Full access,
+  `*/30 * * * *` Asia/Kolkata, missed runs: run, memory off, this folder as the repository.
+  Do not rewrite or shorten the instructions.
+- Before creating it, check and report each item; if one fails, tell the user how to fix it
+  (docs/HANDOVER.md, section 5) and do not create the automation yet:
+  1. `npm test` passes and `npm run check` reports "Configuration OK" (needs the 4 keys in `.env`).
+  2. `state/manifest.json` exists (copied from the previous owner). If not, ask the user before
+     running `npm run baseline`, and which mode (plain, or `--with-audio-only`).
+  3. `source scripts/safe-shell.sh && gcs_safe_status` shows the folder list as allowed. If gcloud
+     needs a sign-in, the user runs `gcloud auth login <them>@glean.com` in their own terminal.
+- Ask the user to confirm that no other copy of this automation is active (the previous owner's).
+  Two copies voice the same posts twice.
+- After creating it, confirm its status is active and offer one run now.
+
 ## Cloud Storage: no deletes, ever
 
 - Before any `gcloud` command, run `source scripts/safe-shell.sh` in the same shell.
