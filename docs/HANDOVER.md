@@ -3,6 +3,9 @@
 This guide is for the person taking over the blog audio job. You do not need to be a
 developer: Glean does the technical steps, and this guide tells you what to ask it.
 
+> **Quick start:** check [Before you start](#before-you-start), then paste
+> [the prompt](#the-prompt-to-paste) into a new chat in the Glean desktop app.
+
 ## What the job does
 
 Every blog post on glean.com can have a "Listen to this article" audio version. This job makes
