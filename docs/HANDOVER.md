@@ -103,7 +103,7 @@ post's audio again.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| "gcloud login ... is not usable" or "Reauthentication failed" | Your Google sign-in expired (this happens every so often) | Open Terminal and run `gcloud auth login <you>@glean.com`, then sign in in your browser. The audio already made is uploaded on the next run, with no new cost |
+| "SIGN-IN NEEDED" (once a day at most) | Glean's security policy ends your Google sign-in after 18 hours. The audio is still made and kept on the Mac; it just can't be uploaded yet | Open Terminal and run `gcloud auth login <you>@glean.com`, sign in in your browser, then click **Run now** on the automation. The audio uploads with no new cost |
 | "WEBFLOW LINK NOT LIVE ... other unpublished edits" | Someone is editing that post in Webflow and has not published yet, so the job did not publish their changes | The audio link is saved. It appears when the post is published in Webflow |
 | "deferred ... daily limit reached" | The day's limit is used up | Nothing. It continues after midnight |
 | "old posts not converted", or a post you expected has no audio | Its Publication Date in Webflow is more than 7 days ago (for example an old post republished, or a new post with a back-dated date) | Ask Glean: "Convert <post link>." |

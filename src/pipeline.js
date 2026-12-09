@@ -15,7 +15,20 @@ import { synthesize, ttsChunk } from "./tts.js";
 import { loadDictionary } from "./pronounce.js";
 import { ensureElevenDictionary, dictionaryStatus } from "./eleven-dictionary.js";
 import { objectExists, uploadObject } from "./gcs.js";
-import { loadManifest, newManifest, saveManifest, recordItem, acquireLock, loadDailySpend, saveDailySpend, loadReviews } from "./manifest.js";
+import { SignInNeededError } from "./token.js";
+import {
+  loadManifest,
+  newManifest,
+  saveManifest,
+  recordItem,
+  acquireLock,
+  loadDailySpend,
+  saveDailySpend,
+  loadReviews,
+  localDay,
+  loadSignInNotice,
+  saveSignInNotice,
+} from "./manifest.js";
 import { encodeObjectPath } from "./utils.js";
 
 export function publicUrlFor(cfg, object) {
@@ -329,6 +342,17 @@ export async function runDaily(cfg, opts = {}) {
     const report = summarize({ startedAt, dryRun, checkBucket, localOnly, totals, results, spend, elevenDictionary });
     report.today = { posts: day.posts, chars: day.chars, maxPosts: cfg.limits.maxPostsPerDay, maxChars: cfg.limits.maxCharsPerDay };
     report.maxAgeDays = cfg.autoConvertMaxAgeDays;
+    // START: one "please sign in" reminder per local day (later runs that day print a short line)
+    const waiting = results.filter((r) => r.status === "waiting-for-sign-in");
+    if (waiting.length) {
+      const notice = loadSignInNotice(cfg.dirs.state);
+      const today = localDay(new Date(now));
+      const firstToday = notice?.date !== today;
+      const account = waiting.find((r) => r.account)?.account || notice?.account || null;
+      if (firstToday) saveSignInNotice(cfg.dirs.state, { date: today, at: new Date(now).toISOString(), account });
+      report.signIn = { account, waiting: waiting.length, firstToday, remindedAt: firstToday ? null : notice.at };
+    }
+    // END: sign-in reminder
     if (notEligible.length) {
       report.notEligible = notEligible.map(({ a, kind, reason }) => ({ id: a.id, slug: a.slug, kind, chars: a.chars, reason }));
     }
@@ -347,12 +371,24 @@ export async function runDaily(cfg, opts = {}) {
 async function processPost(cfg, a, { dryRun, checkBucket, manifest, spend, eleven, localOnly }) {
   const url = publicUrlFor(cfg, a.object);
   const localFile = path.join(cfg.dirs.out, path.basename(a.object));
+  // Google sign-in expired (18-hour policy): voice the post anyway and keep the MP3 in out/;
+  // a later run uploads it with no new credits once the user has signed in.
+  let signIn = null;
 
-  if (checkBucket && (await objectExists(cfg, a.object))) {
-    if (dryRun) return { status: "already-in-bucket", url };
-    recordItem(manifest, a, "found-in-bucket");
-    saveManifest(cfg.dirs.state, manifest);
-    return { status: "already-in-bucket", url, ...(await maybeWriteback(cfg, a, url)) };
+  if (checkBucket) {
+    let exists = false;
+    try {
+      exists = await objectExists(cfg, a.object);
+    } catch (err) {
+      if (!(err instanceof SignInNeededError) || dryRun) throw err;
+      signIn = err;
+    }
+    if (exists) {
+      if (dryRun) return { status: "already-in-bucket", url };
+      recordItem(manifest, a, "found-in-bucket");
+      saveManifest(cfg.dirs.state, manifest);
+      return { status: "already-in-bucket", url, ...(await maybeWriteback(cfg, a, url)) };
+    }
   }
 
   if (dryRun) {
@@ -395,7 +431,29 @@ async function processPost(cfg, a, { dryRun, checkBucket, manifest, spend, eleve
     fs.renameSync(`${localFile}.tmp`, localFile);
   }
 
-  const upload = await uploadObject(cfg, a.object, bytes);
+  let upload = null;
+  if (!signIn) {
+    try {
+      upload = await uploadObject(cfg, a.object, bytes);
+    } catch (err) {
+      if (!(err instanceof SignInNeededError)) throw err;
+      signIn = err;
+    }
+  }
+  if (signIn) {
+    // Not recorded in the manifest: the post stays due, and the next run uploads this MP3.
+    return {
+      status: "waiting-for-sign-in",
+      reason: "voiced; the MP3 waits in out/ and uploads after Google sign-in",
+      file: localFile,
+      account: signIn.account,
+      reusedLocalMp3: !synth,
+      creditsUsed: synth?.creditsUsed ?? 0,
+      chunks: synth?.chunks,
+      durationSeconds: synth?.durationSeconds,
+      warnings: a.warnings?.length ? a.warnings : undefined,
+    };
+  }
   recordItem(manifest, a, upload.created ? "uploaded" : "found-in-bucket");
   saveManifest(cfg.dirs.state, manifest);
 
@@ -459,6 +517,7 @@ function summarize({ startedAt, dryRun, checkBucket, localOnly, totals, results,
     totals: {
       ...totals,
       uploaded: count("uploaded"),
+      waitingForSignIn: count("waiting-for-sign-in"),
       savedLocally: count("saved-locally") + count("local-exists"),
       alreadyInBucket: count("already-in-bucket"),
       wouldConvert: count("would-convert"),
@@ -494,8 +553,19 @@ export function formatSummary(report) {
   const t = report.totals;
   const mode = report.dryRun ? "PLAN (dry run)" : report.localOnly ? "LOCAL (MP3s in out/, nothing uploaded)" : "RUN";
   const held = t.needsReview ? ` | held for pronunciation review ${t.needsReview}` : "";
+  const s = report.signIn;
+  const signInCommand = `gcloud auth login ${s?.account || "<you>@glean.com"}`;
   const lines = [
     `${mode} ${report.startedAt}`,
+    ...(s
+      ? [
+          s.firstToday
+            ? `  SIGN-IN NEEDED: the Google sign-in for uploads has expired (Glean ends gcloud sign-ins after 18 hours). ` +
+              `${s.waiting} post(s) are voiced and wait to upload. Run in Terminal: ${signInCommand}, then "Run now" (or wait for the next run).`
+            : `  still waiting for Google sign-in: ${s.waiting} post(s) voiced, not uploaded yet ` +
+              `(reminder already shown today${s.remindedAt ? ` at ${new Date(s.remindedAt).toTimeString().slice(0, 5)}` : ""}; ${signInCommand})`,
+        ]
+      : []),
     ...(report.autoBaseline
       ? [
           `  BASELINE: no state found, so ${report.dryRun ? "the next run records" : "recorded"} ${report.autoBaseline.recorded} of ${report.autoBaseline.livePosts} live posts as done (no audio made for them)` +
@@ -515,7 +585,7 @@ export function formatSummary(report) {
       ? `  would convert ${t.wouldConvert} (~${t.charsBudgetUsed.toLocaleString()} characters)${t.wouldReuseLocal ? ` | would upload local MP3 ${t.wouldReuseLocal}` : ""} | already in bucket ${t.alreadyInBucket}${held} | deferred ${t.deferred} | skipped ${t.skipped}`
       : report.localOnly
         ? `  saved locally ${t.savedLocally}${held} | deferred ${t.deferred} | skipped ${t.skipped} | failed ${t.failed} | credits ${t.creditsUsed.toLocaleString()}`
-        : `  uploaded ${t.uploaded} | already in bucket ${t.alreadyInBucket}${held} | deferred ${t.deferred} | skipped ${t.skipped} | failed ${t.failed} | credits ${t.creditsUsed.toLocaleString()}`,
+        : `  uploaded ${t.uploaded}${t.waitingForSignIn ? ` | waiting for sign-in ${t.waitingForSignIn}` : ""} | already in bucket ${t.alreadyInBucket}${held} | deferred ${t.deferred} | skipped ${t.skipped} | failed ${t.failed} | credits ${t.creditsUsed.toLocaleString()}`,
   ];
   const d = report.elevenDictionary;
   if (d && d.status !== "unused") {

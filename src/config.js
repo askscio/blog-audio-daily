@@ -180,6 +180,8 @@ export function loadConfig(env = process.env, { need = "all", root = ROOT } = {}
       // Pre-made downscoped token (tests, or CI that downscopes itself). Normally empty:
       // the job then mints one with scripts/gcs-downscoped-token.sh.
       accessToken: env.GCS_ACCESS_TOKEN || "",
+      // Tests only: another token script in place of scripts/gcs-downscoped-token.sh.
+      tokenScript: env.GCS_TOKEN_SCRIPT || "",
     },
     limits: {
       maxPostsPerRun: positiveInt("MAX_POSTS_PER_RUN", get("MAX_POSTS_PER_RUN"), problems),

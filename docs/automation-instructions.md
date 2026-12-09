@@ -34,7 +34,7 @@ Blog audio job for this project folder (every 2 hours). Before any post is voice
 3. Run: npm run dictionary
    If it reports a problem, report it and stop without converting.
 4. Run exactly: bash scripts/daily.sh
-5. Report: each post reviewed and every entry added (term -> ipa / say), then the summary daily.sh prints (uploaded, held for review, deferred, skipped, failed, credits, today) and the run report path. If nothing was due and nothing was uploaded, reply with one line.
+5. Report: each post reviewed and every entry added (term -> ipa / say), then the summary daily.sh prints (uploaded, held for review, deferred, skipped, failed, credits, today) and the run report path. If nothing was due and nothing was uploaded, reply with one line. If the summary has a SIGN-IN NEEDED line, start your report with it. If it only says "still waiting for Google sign-in" (the reminder was already shown today) and nothing was reviewed, added or uploaded, reply with one line.
 
 Rules:
 - The only file you may change is config/pronunciations.json, and only with `node src/cli.js dictionary add`. Do not edit code, .env, or files in state/ or runs/ by hand.
@@ -45,8 +45,9 @@ Rules:
 
 ## Notes
 
-- Last changed 2026-12-08: no limit on word checks (limits apply to conversions only), old
-  posts left out of the word check, label "every 2 hours".
+- Last changed 2026-12-09: sign-in reminder once a day (step 5). Before that (2026-12-08): no
+  limit on word checks (limits apply to conversions only), old posts left out of the word
+  check, label "every 2 hours".
 - Replacing the instructions of an existing automation can switch it to **paused**. After any
   edit, check that the status is still **active**.
 - The automation reviews words itself (steps 1 to 3), so posts are not held as `needs-review`

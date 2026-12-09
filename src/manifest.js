@@ -81,6 +81,27 @@ export function saveDailySpend(dir, spend) {
 }
 // END: daily spend
 
+// START: sign-in reminder (state/sign-in-notice.json: the local day the "please sign in" line was shown)
+const SIGN_IN_NOTICE = "sign-in-notice.json";
+
+export function loadSignInNotice(dir) {
+  try {
+    const n = JSON.parse(fs.readFileSync(path.join(dir, SIGN_IN_NOTICE), "utf8"));
+    return n && typeof n === "object" ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSignInNotice(dir, notice) {
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, SIGN_IN_NOTICE);
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(notice)}\n`);
+  fs.renameSync(tmp, file);
+}
+// END: sign-in reminder
+
 // START: pronunciation reviews (state/reviews.json: post id -> textHash reviewed)
 const REVIEWS = "reviews.json";
 

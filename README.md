@@ -327,7 +327,7 @@ the automatic baseline plus the bucket check make it unnecessary.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `gcloud login ... is not usable (Reauthentication failed ...)` | Google session expired | `gcloud auth login <you>@glean.com` in your own terminal; the next run uploads the MP3s already in `out/` |
+| `SIGN-IN NEEDED` / `waiting for sign-in N` | Glean ends gcloud sign-ins after 18 hours (security policy; it cannot be extended). The run voices due posts anyway, keeps the MP3s in `out/`, does not record them, and shows the reminder once per local day (`state/sign-in-notice.json`); later runs print one short line | `gcloud auth login <you>@glean.com` in your own terminal, then "Run now": the MP3s upload with no new credits |
 | `Unable to create private file ... credentials.db` | Sandbox blocks writes to `~/.config/gcloud` | The automation needs Full access; in chat, allow write access to `~/.config/gcloud` |
 | `could not write config file .git/config: Operation not permitted` | Sandbox protects `.git/config` | Run that git command with escalated permission |
 | Posts stay `needs-review` | Automation paused, or its review step failed | Check the automation is active; review by hand |
