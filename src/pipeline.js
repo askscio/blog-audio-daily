@@ -225,6 +225,8 @@ export async function inventory(cfg, { search = [] } = {}) {
  */
 export async function runDaily(cfg, opts = {}) {
   const { dryRun = false, only = null, force = false, allowNoBaseline = false, localOnly = false, skipReview = false, now = Date.now() } = opts;
+  // Hand-picked conversions only (convert --no-limit, used by Slack): no per-run post/character limit.
+  const noRunLimit = Boolean(opts.noRunLimit && only?.length);
   const checkBucket = localOnly ? false : (opts.checkBucket ?? !dryRun);
   const startedAt = new Date().toISOString();
 
@@ -316,7 +318,7 @@ export async function runDaily(cfg, opts = {}) {
         results.push({ ...row, status: "deferred", reason: "daily limit reached (MAX_POSTS_PER_DAY / MAX_CHARS_PER_DAY); picked up tomorrow" });
         continue;
       }
-      if (spend.posts >= cfg.limits.maxPostsPerRun || spend.chars + a.chars > cfg.limits.maxCharsPerRun) {
+      if (!noRunLimit && (spend.posts >= cfg.limits.maxPostsPerRun || spend.chars + a.chars > cfg.limits.maxCharsPerRun)) {
         results.push({ ...row, status: "deferred", reason: "run limit reached; picked up by the next run" });
         continue;
       }
@@ -354,7 +356,7 @@ export async function runDaily(cfg, opts = {}) {
     }
     // END: sign-in reminder
     if (notEligible.length) {
-      report.notEligible = notEligible.map(({ a, kind, reason }) => ({ id: a.id, slug: a.slug, kind, chars: a.chars, reason }));
+      report.notEligible = notEligible.map(({ a, kind, reason }) => ({ id: a.id, slug: a.slug, title: a.title, kind, chars: a.chars, reason }));
     }
     if (autoBaseline) {
       const { livePosts, recorded, keptConverted, leftForDaily } = autoBaseline;

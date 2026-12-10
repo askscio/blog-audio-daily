@@ -50,6 +50,9 @@ it catches up when it wakes.
    - paste the four keys into a file it opens for you (in TextEdit), then save and close it;
    - copy one or two sign-in commands into the **Terminal** app and sign in in your browser.
 4. At the end, Glean creates the automation, runs it once, and shows you the result.
+5. For Slack (optional): in **#glean-blog-readouts-automation**, type `/invite @Glean`. Then ask
+   Glean: "Set up the Slack commands automation from docs/automation-instructions.md with my
+   Slack user ID." It will show you a link to connect Slack once.
 
 ### The prompt to paste
 
@@ -70,8 +73,34 @@ handles new posts from then on. Posts published in the last 7 days without audio
 
 ## Everyday use
 
-You do not have to do anything for new posts. To see what happened, open **Automations** in
-the Glean app and look at the latest runs. A run with nothing to do just says so in one line.
+You do not have to do anything for new posts. To see what happened, look in the Slack channel
+**#glean-blog-readouts-automation**. Glean posts there:
+
+- **When posts get audio:** one message per run, with each post's link, audio link, length and
+  cost. Runs where no post gets audio post nothing.
+- **Once a day, around 10:00:** a summary with clear sections: posts that got audio, problems
+  (and what to do about them), posts waiting, old posts that were not converted, and the totals.
+
+You can also open **Automations** in the Glean app and look at the latest runs.
+
+**From Slack:** post one of these as a normal message in that channel (not in a thread).
+Glean checks every 15 minutes between 9:00 and 21:45 and replies with "Re: ...":
+
+| Post | What happens |
+|---|---|
+| `plan` | Shows what would get audio next. Free |
+| `run` | Runs the job now, instead of waiting up to 2 hours |
+| `convert <post link>` | Makes audio for those posts (any number of links). Costs credits |
+| `list` | Refreshes the list of posts without audio and posts its link. Free |
+
+Only the owner's messages count (set in the automation's instructions).
+
+**The list of posts without audio:** the Slack canvas **Blog posts without audio**
+(https://askscio.slack.com/docs/TGLEMJFFG/F0CRF50T74J) shows every post that has no audio yet,
+newest first, with its length and about how many credits it costs. Tick the box next to a post to
+give it audio, as many as you like. Within 15 minutes (9:00 to 21:45) Glean converts them, posts
+the result in the channel, and updates the list. Ticked posts count toward the day's totals: a
+big batch can fill the day, and then new posts wait until midnight.
 
 Things you can ask Glean, in a chat opened on the `blog-audio-daily` folder:
 
@@ -103,7 +132,7 @@ post's audio again.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| "SIGN-IN NEEDED" (once a day at most) | Glean's security policy ends your Google sign-in after 18 hours. The audio is still made and kept on the Mac; it just can't be uploaded yet | Open Terminal and run `gcloud auth login <you>@glean.com`, sign in in your browser, then click **Run now** on the automation. The audio uploads with no new cost |
+| A Mac notification "Blog audio: Google sign-in needed" (once a day at most), or "SIGN-IN NEEDED" in a run | Glean's security policy ends your Google sign-in after 18 hours. The audio is still made and kept on the Mac; it just can't be uploaded yet | Open Terminal and run `gcloud auth login <you>@glean.com`, sign in in your browser, then click **Run now** on the automation. The audio uploads with no new cost. The notification comes from "Script Editor": to make it stay on screen until you close it, set Script Editor to **Alerts** in System Settings > Notifications |
 | "WEBFLOW LINK NOT LIVE ... other unpublished edits" | Someone is editing that post in Webflow and has not published yet, so the job did not publish their changes | The audio link is saved. It appears when the post is published in Webflow |
 | "deferred ... daily limit reached" | The day's limit is used up | Nothing. It continues after midnight |
 | "old posts not converted", or a post you expected has no audio | Its Publication Date in Webflow is more than 7 days ago (for example an old post republished, or a new post with a back-dated date) | Ask Glean: "Convert <post link>." |

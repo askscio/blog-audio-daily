@@ -5,6 +5,7 @@ import path from "node:path";
 import { baseline, runDaily, formatSummary } from "../src/pipeline.js";
 import { loadManifest } from "../src/manifest.js";
 import { getGcsToken, tokenError, SignInNeededError, _resetTokenCache } from "../src/token.js";
+import { macNotify, signInNotification } from "../src/notify.js";
 import { fakeServices, installFetch, item, tempDir, testConfig } from "./helpers.js";
 
 async function withServices(state, fn) {
@@ -64,6 +65,12 @@ test("sign-in expired: the post is voiced once, waits in out/, one reminder a da
     assert.deepEqual(first.signIn, { account: "writer@glean.com", waiting: 1, firstToday: true, remindedAt: null });
     assert.match(formatSummary(first), /SIGN-IN NEEDED: .*18 hours.*Run in Terminal: gcloud auth login writer@glean\.com/);
     assert.match(formatSummary(first), /uploaded 0 \| waiting for sign-in 1 \|/);
+    assert.deepEqual(signInNotification(first), {
+      title: "Blog audio",
+      subtitle: "Google sign-in needed",
+      message: "1 post(s) voiced and waiting to upload. In Terminal run: gcloud auth login writer@glean.com, then click Run now.",
+    });
+    assert.equal(await macNotify(signInNotification(first), { enabled: cfg.notify }), false, "tests never show notifications");
 
     const second = await runDaily(cfg);
     assert.equal(state.tts.length, ttsCalls, "no new credits: the MP3 in out/ is reused");

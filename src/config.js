@@ -50,6 +50,14 @@ export const DEFAULTS = {
   // No state/ (new owner or new Mac): the first run records every live post as done instead
   // of refusing to start. false: refuse until `npm run baseline` was run.
   AUTO_BASELINE: "true",
+  // macOS notification the first time a day a post waits for Google sign-in (local only).
+  NOTIFY: "true",
+  // Links to the posts in the Slack messages (runs/slack-message.md, runs/slack-daily.md).
+  BLOG_URL: "https://www.glean.com/blog/",
+  // Daily Slack summary: made by the first scheduled run at or after this hour (local time, 0-23).
+  SLACK_DAILY_HOUR: "10",
+  // The Slack canvas "Blog posts without audio" (tick to convert), linked in the messages.
+  SLACK_CANVAS_URL: "https://askscio.slack.com/docs/TGLEMJFFG/F0CRF50T74J",
   PRONUNCIATIONS_FILE: "config/pronunciations.json",
   STATE_DIR: "state",
   OUT_DIR: "out",
@@ -85,6 +93,15 @@ function positiveInt(name, raw, problems) {
   const n = Number(raw);
   if (!Number.isInteger(n) || n <= 0) {
     problems.push(`${name} must be a positive whole number`);
+    return null;
+  }
+  return n;
+}
+
+function hourOfDay(name, raw, problems) {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > 23) {
+    problems.push(`${name} must be a whole hour from 0 to 23`);
     return null;
   }
   return n;
@@ -166,6 +183,10 @@ export function loadConfig(env = process.env, { need = "all", root = ROOT } = {}
     reviewBeforeConvert: bool("REVIEW_BEFORE_CONVERT"),
     revoiceOnDictionaryChange: bool("REVOICE_ON_DICTIONARY_CHANGE"),
     autoBaseline: bool("AUTO_BASELINE"),
+    notify: bool("NOTIFY"),
+    blogUrl: get("BLOG_URL").replace(/\/*$/, "/"),
+    slackDailyHour: hourOfDay("SLACK_DAILY_HOUR", get("SLACK_DAILY_HOUR"), problems),
+    slackCanvasUrl: get("SLACK_CANVAS_URL") || "",
     eleven: {
       apiKey: get("ELEVENLABS_API_KEY") || "",
       voiceId: get("ELEVENLABS_VOICE_ID") || "",

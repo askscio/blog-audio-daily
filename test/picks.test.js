@@ -36,6 +36,29 @@ test("convert picks: runs in the given order", async () => {
   });
 });
 
+test("convert picks: --no-limit (Slack) converts past the per-run limit; normal picks stop at it", async () => {
+  const items = Array.from({ length: 7 }, (_, i) => item(i + 1));
+  const slugs = items.map((_, i) => `post-${i + 1}`);
+  const cfg = testConfig(tempDir(), { MAX_POSTS_PER_RUN: "5" });
+  await withServices({ items }, async () => {
+    await baseline(cfg);
+    const limited = await pick(cfg, slugs, { dryRun: true });
+    assert.equal(limited.results.filter((x) => x.status === "would-convert").length, 5);
+    assert.equal(limited.results.filter((x) => x.status === "deferred").length, 2);
+    const all = await pick(cfg, slugs, { noRunLimit: true });
+    assert.deepEqual(all.results.map((x) => x.status), Array(7).fill("uploaded"));
+  });
+  const daily = testConfig(tempDir(), { MAX_POSTS_PER_RUN: "2" });
+  const later = { items: [item(1)] };
+  await withServices(later, async () => {
+    await baseline(daily);
+    later.items.push(item(2), item(3), item(4));
+    const r = await runDaily(daily, { noRunLimit: true });
+    const count = (s) => r.results.filter((x) => x.status === s).length;
+    assert.deepEqual([count("uploaded"), count("deferred")], [2, 1], "the scheduled run keeps its run limit");
+  });
+});
+
 test("convert picks: one unknown target stops everything before any spend", async () => {
   const cfg = testConfig(tempDir());
   const state = { items: [item(1), item(2)] };

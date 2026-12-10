@@ -6,6 +6,10 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# The automation posts runs/slack-message.md to Slack after this script. Empty it first, so a
+# run that stops before the summary never posts an older message again.
+mkdir -p runs && : > runs/slack-message.md
+
 # START: find node (automations may not load your shell PATH)
 NODE="$(command -v node 2>/dev/null || true)"
 if [[ -z "$NODE" ]]; then

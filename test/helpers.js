@@ -35,6 +35,7 @@ export function testConfig(dir, extra = {}) {
     RUNS_DIR: path.join(dir, "runs"),
     // Most tests are about converting; review.test.js turns the review gate on.
     REVIEW_BEFORE_CONVERT: "false",
+    NOTIFY: "false",
     WEBFLOW_CONFIRM_WAIT_MS: "0",
     // Fixture posts are dated 2026-11; eligibility.test.js tests the real 7-day rule.
     AUTO_CONVERT_MAX_AGE_DAYS: "36500",

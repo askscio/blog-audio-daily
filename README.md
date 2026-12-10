@@ -17,6 +17,9 @@ desktop app on a Mac):
 Nothing in the bucket is ever deleted, moved or overwritten, and nothing outside that folder
 is touched. Older posts are converted by hand with the same commands.
 
+Each run with something to report posts the details to the Slack channel
+`#glean-blog-readouts-automation`, and posts can be converted from there (see [Slack](#slack)).
+
 - **Handover for a new owner (plain language, with the prompt to paste into Glean):** [docs/HANDOVER.md](docs/HANDOVER.md)
 - **The automation's exact instructions:** [docs/automation-instructions.md](docs/automation-instructions.md)
 - **Rules for AI agents working in this folder:** [AGENTS.md](AGENTS.md)
@@ -111,6 +114,11 @@ flowchart LR
 | `node src/cli.js convert <targets>` | Webflow, ElevenLabs, folder, Webflow write | **yes** (free for MP3s already in `out/`) |
 | `npm run daily` (`scripts/daily.sh`) | Webflow, ElevenLabs, folder, Webflow write | **yes** |
 | `npm run relink -- [--apply]` | Webflow (read; **write** with `--apply`), public HEAD requests | no |
+| `node src/cli.js slack-preview [report.json] [--full]` | nothing (shows the Slack message of a saved run) | no |
+| `node src/cli.js slack-daily [--preview]` | Webflow (read); writes `runs/slack-daily.md`, `state/slack-daily.json` (not with `--preview`) | no |
+| `node src/cli.js slack-cursor [--set <ts> \| --claim <ts>]` | writes `state/slack-cursor.json`, `state/slack-claims/` | no |
+| `node src/cli.js slack-canvas [--write] [<slug to keep ticked>...]` | Webflow (read); `--write` saves `out/slack-canvas/part-N.md` | no |
+| `node src/cli.js slack-canvas --parse <file>` | nothing (ticked slugs from a saved canvas read) | no |
 | `node scripts/review-words.cjs <review.json>` | nothing | no |
 | `node scripts/review-context.cjs <review.json> <word...>` | nothing | no |
 
@@ -221,6 +229,7 @@ source scripts/safe-shell.sh && node src/cli.js convert <up to 5 slugs>
 
 - Targets run in the order given. If any target matches no live post, nothing runs.
 - The run limits apply (5 posts, 150,000 characters). Convert bigger lists in batches of 5.
+  `--no-limit` lifts them for the targets given; Slack conversions use it (no cap on how many).
 - `--local` makes the MP3s in `out/` without uploading; a later `convert` uploads the same
   files free.
 - Audio status in `posts`: `linked` (Webflow link to the Blog Audios folder), `other-link`
@@ -270,8 +279,50 @@ puts them back.
   `0 */2 * * *` Asia/Kolkata ("Run now" in Glean runs it at once). It reviews words for due posts, then runs
   `bash scripts/daily.sh`. Runs only while the Glean app is open and the Mac is awake; a
   missed run happens when it opens again. How to recreate it: [docs/HANDOVER.md](docs/HANDOVER.md).
+- **Slack commands:** a second automation, "Blog audio: Slack commands (every 15 min)",
+  `*/15 9-21 * * *` Asia/Kolkata, reads the Slack channel for commands (see [Slack](#slack)).
 - **No on-publish trigger:** Webflow webhooks need a public HTTPS endpoint, which a Mac does
-  not have. The 2-hour schedule, plus "Run now", is the substitute.
+  not have. The 2-hour schedule, plus "Run now" or a Slack `run`, is the substitute.
+
+## Slack
+
+Channel `#glean-blog-readouts-automation` (private, ID `C0CR8L15XGT`). Both automations use
+Glean's Slack tools; the **Glean** bot posts. Setup and IDs: [docs/automation-instructions.md](docs/automation-instructions.md).
+
+- **After a run that gave posts audio** the 2-hour automation posts `runs/slack-message.md`.
+  Each post has labelled lines (Post, Audio, Length, Cost, Dictionary words), then sections
+  for Problems, Waiting and Skipped, and today's totals. Runs where no post got audio post
+  nothing. `run` writes that file only then (`run --full-message`, used by the Slack `run`
+  command: always); `convert` and `plan` always write it; `daily.sh` empties it first.
+  Preview: `node src/cli.js slack-preview [--full]`.
+- **Once a day** (the first scheduled run at or after `SLACK_DAILY_HOUR`, 10:00) it also posts
+  `runs/slack-daily.md` from `node src/cli.js slack-daily`: every run since the last summary,
+  in labelled sections: Got audio, Problems (failed posts, Webflow link problems, Google
+  sign-in, runs that stopped with an error, from `state/run-errors.jsonl`), Waiting, Skipped,
+  Not converted automatically (old posts edited or published again), and Totals (credits
+  used, posts without audio, the list link). A quiet day says "All quiet". Preview:
+  `node src/cli.js slack-daily --preview` (changes nothing).
+- **Commands** (posted as a plain channel message, not in a thread; only from the owner's Slack
+  user ID; checked every 15 minutes, 9:00 to 21:45):
+
+  | Message | Does | Credits |
+  |---|---|---|
+  | `plan` | shows what the next run would convert | no |
+  | `run` | the 2-hour job now (word check, then `daily.sh`) | yes, if posts are due |
+  | `convert <link or slug> ...` | any number of posts by hand (`convert --no-limit`), same steps as "Convert posts by hand" | **yes** |
+  | `list` | rebuilds the canvas below and posts its link | no |
+
+  Each command is claimed once (`slack-cursor --claim`, one file per message in
+  `state/slack-claims/`), so an overlapping "Run now" never handles it twice. The reply starts
+  with "Re: `<command>`". `convert` counts toward the daily limits.
+- **Canvas "Blog posts without audio"** (`F0CRF50T74J`,
+  https://askscio.slack.com/docs/TGLEMJFFG/F0CRF50T74J): every live post without audio, newest
+  first, with its date, length and estimated credits, and a tick box. Ticking a box is the
+  "convert" button (Slack messages from Glean can't have real buttons). Within 15 minutes
+  (9:00 to 21:45) the Slack commands automation converts every ticked post (no limit), posts
+  "Re: posts ticked in the list" with the result, and rebuilds the list. Ticked posts count
+  toward the daily limits; a big batch fills the day, and new posts then wait until midnight.
+  How it reads and rebuilds the canvas: [docs/slack-canvas.md](docs/slack-canvas.md).
 - **GitHub Actions** (`.github/workflows/daily.yml`): optional, inactive until keyless sign-in
   (Workload Identity Federation) is set up. Never run it alongside the Mac automation. See
   [GitHub Actions (optional)](#github-actions-optional).
@@ -315,6 +366,9 @@ linked, not paid for again.
 | `daily-spend.json` | Today's posts and credits | Today's tally restarts at 0 |
 | `elevenlabs-dictionary.json` | ElevenLabs dictionary id and version | Found again by name in the same ElevenLabs account; created in a new one |
 | `run.lock` | Present only during a run | Replaced automatically if older than 6 hours |
+| `sign-in-notice.json` | Day the sign-in reminder was last shown | The reminder is shown again on the next waiting run |
+| `slack-cursor.json`, `slack-claims/` | Last Slack channel message handled; one file per command taken | The Slack commands automation skips commands ("Slack cursor not set") until `slack-cursor --set <ts>` |
+| `slack-daily.json`, `run-errors.jsonl` | When the last daily Slack summary was made; runs that stopped with an error | The next summary covers the last 24 hours; no stopped runs are listed |
 
 The old Audio Links from the 2026-12-07 relink are in `runs/relink-2026-12-07T21-13-18-342Z.json`
 and `runs/relink-2026-12-07T21-14-05-604Z.json` on the original Mac (for `relink --revert`).
@@ -327,7 +381,7 @@ the automatic baseline plus the bucket check make it unnecessary.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `SIGN-IN NEEDED` / `waiting for sign-in N` | Glean ends gcloud sign-ins after 18 hours (security policy; it cannot be extended). The run voices due posts anyway, keeps the MP3s in `out/`, does not record them, and shows the reminder once per local day (`state/sign-in-notice.json`); later runs print one short line | `gcloud auth login <you>@glean.com` in your own terminal, then "Run now": the MP3s upload with no new credits |
+| `SIGN-IN NEEDED` / `waiting for sign-in N` | Glean ends gcloud sign-ins after 18 hours (security policy; it cannot be extended). The run voices due posts anyway, keeps the MP3s in `out/`, does not record them, and shows the reminder once per local day (`state/sign-in-notice.json`), also as a macOS notification (`NOTIFY=true`, via osascript, shown as "Script Editor"); later runs print one short line | `gcloud auth login <you>@glean.com` in your own terminal, then "Run now": the MP3s upload with no new credits |
 | `Unable to create private file ... credentials.db` | Sandbox blocks writes to `~/.config/gcloud` | The automation needs Full access; in chat, allow write access to `~/.config/gcloud` |
 | `could not write config file .git/config: Operation not permitted` | Sandbox protects `.git/config` | Run that git command with escalated permission |
 | Posts stay `needs-review` | Automation paused, or its review step failed | Check the automation is active; review by hand |
@@ -374,7 +428,9 @@ Not yet tested: whether Google's token downscoping accepts federated GitHub toke
 | `src/tts.js` | ElevenLabs text to speech |
 | `src/webflow.js` | Webflow read, Audio Link write, live check and publish |
 | `src/gcs.js` | Create-only upload, read-only existence check |
-| `src/token.js` | Downscoped Cloud Storage token |
+| `src/token.js` | Downscoped Cloud Storage token; expired sign-in detection |
+| `src/slack.js` | Slack messages (after a run with new audio, daily summary), command cursor and claims, canvas checklist (no Slack calls) |
+| `src/notify.js` | macOS notification for the daily sign-in reminder |
 | `src/manifest.js` | `state/manifest.json`, run lock |
 | `src/relink.js` | One-off storage.googleapis.com → assets.glean.com link fix |
 | `src/targets.js`, `src/utils.js`, `src/config.js` | Target parsing, helpers, configuration and hard limits |

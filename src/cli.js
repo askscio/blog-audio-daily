@@ -13,6 +13,26 @@ import { parseTargets } from "./targets.js";
 import { relinkLegacy, revertRelink, formatRelink } from "./relink.js";
 import { dueForReview, markReviewed } from "./review.js";
 import { addEntries, markOk } from "./dictionary-edit.js";
+import { macNotify, signInNotification } from "./notify.js";
+import {
+  formatSlack, writeSlackMessage, readSlackCursor, setSlackCursor, claimSlackCommand, formatCanvas, CANVAS_TITLE, parseCanvasRead, splitParts,
+  formatDaily, withoutAudio, dailyDue, markDailySent, recordRunError, readRunErrors, readRunReports, DAILY_SLACK_FILE,
+} from "./slack.js";
+import fs from "node:fs";
+import path from "node:path";
+
+// runs/slack-message.md: what the automation posts to Slack after this command ("" = nothing).
+// Cleared first, so a command that stops early never leaves an older message behind.
+const clearSlack = (cfg) => writeSlackMessage(cfg.dirs.runs, "");
+const saveSlack = (cfg, report, opts = {}) =>
+  writeSlackMessage(cfg.dirs.runs, formatSlack(report, { blogUrl: cfg.blogUrl, canvasUrl: cfg.slackCanvasUrl, ...opts }));
+
+// First run of the day that needs a Google sign-in: also show a macOS notification.
+async function notifySignIn(cfg, report) {
+  if (!report.signIn?.firstToday) return;
+  const sent = await macNotify(signInNotification(report), { enabled: cfg.notify });
+  if (sent) console.log("  (macOS notification shown)");
+}
 
 const HELP = `Usage: node src/cli.js <command> [options]
 
@@ -55,8 +75,29 @@ const HELP = `Usage: node src/cli.js <command> [options]
                             daily run converts them over time (within the run limits)
   plan [--check-bucket]     Show what the next run would convert. No ElevenLabs, no upload.
                             --check-bucket also looks up each MP3 in the folder (read only)
-  run [--dry-run]           Daily run: convert new/changed posts and upload them
-  convert <targets...> [--dry-run | --local] [--no-review]
+  run [--dry-run] [--full-message]
+                            Daily run: convert new/changed posts and upload them
+                            (run, convert and plan also write runs/slack-message.md, the
+                            text the automation posts to Slack. run: only when a post got
+                            audio, unless --full-message; convert and plan: always)
+  slack-canvas [--write] [<slug to keep ticked>...]
+                            The Slack canvas "Blog posts without audio" (checklist, newest
+                            first; Webflow read only). Slugs given stay ticked. --write saves
+                            it as out/slack-canvas/part-N.md and prints the paths
+  slack-canvas --parse <file>
+                            Ticked slugs and section IDs from a saved slack_read_canvas result
+  slack-preview [report.json] [--full]
+                            Show the Slack message for a saved run report (offline)
+  slack-daily [--preview]   The once-a-day Slack summary (runs/slack-daily.md; Webflow read
+                            only). Made on the first call after SLACK_DAILY_HOUR each day,
+                            else the file is empty. --preview: show it now, change nothing
+  slack-cursor [--set <ts> | --claim <ts>]
+                            Last Slack command message handled (state/slack-cursor.json);
+                            --set moves it forward only; --claim takes one command message
+                            (once only, even if two runs overlap) and moves the cursor
+  convert <targets...> [--dry-run | --local] [--no-review] [--no-limit]
+                            --no-limit: no per-run limit (5 posts, 150,000 characters) for
+                            these targets (Slack conversions). Daily totals still count them
                             Convert hand-picked posts now, even if unchanged, in the order
                             given. Targets: slugs, item IDs, blog URLs, or @file (one per
                             line, # comments). Unknown targets stop it before any spend.
@@ -268,16 +309,23 @@ async function main() {
 
     case "plan": {
       const cfg = requireConfig(process.env, { need: "read" });
+      clearSlack(cfg);
       const report = await runDaily(cfg, { dryRun: true, checkBucket: flags.has("--check-bucket") });
       console.log(formatSummary(report));
+      saveSlack(cfg, report);
       return 0;
     }
 
     case "run": {
       const dryRun = flags.has("--dry-run");
       const cfg = requireConfig(process.env, { need: dryRun ? "read" : "all" });
+      clearSlack(cfg);
       const report = await runDaily(cfg, { dryRun, checkBucket: !dryRun });
       console.log(formatSummary(report));
+      // Scheduled runs: a Slack message only when a post got audio. --full-message (a `run`
+      // command from Slack): the whole result, also when nothing happened.
+      saveSlack(cfg, report, { full: flags.has("--full-message") });
+      await notifySignIn(cfg, report);
       return exitCodeFor(report);
     }
 
@@ -322,8 +370,13 @@ async function main() {
       if (dryRun && localOnly) throw new ConfigError("Use --dry-run or --local, not both");
       const cfg = requireConfig(process.env, { need: dryRun ? "read" : "all" });
       const skipReview = flags.has("--no-review");
-      const report = await runDaily(cfg, { dryRun, localOnly, checkBucket: !dryRun && !localOnly, only: targets, force: true, allowNoBaseline: true, skipReview });
+      // --no-limit (Slack conversions): no per-run post/character limit for these targets.
+      const noRunLimit = flags.has("--no-limit");
+      clearSlack(cfg);
+      const report = await runDaily(cfg, { dryRun, localOnly, checkBucket: !dryRun && !localOnly, only: targets, force: true, allowNoBaseline: true, skipReview, noRunLimit });
       console.log(formatSummary(report));
+      saveSlack(cfg, report);
+      await notifySignIn(cfg, report);
       if (report.totals.needsReview) {
         console.log("\nSome posts wait for a pronunciation review: `node src/cli.js review <slug>`, then `review --done <slug>`");
         console.log("(or convert with --no-review).");
@@ -337,6 +390,113 @@ async function main() {
         console.log("Not happy: fix config/pronunciations.json (new text -> new file), or delete the MP3 from out/ to redo it.");
       }
       return exitCodeFor(report);
+    }
+
+    case "slack-canvas": {
+      // The Slack canvas listing posts without audio (checklist). See docs/slack-canvas.md.
+      if (flags.has("--title")) {
+        console.log(CANVAS_TITLE);
+        return 0;
+      }
+      if (flags.has("--parse")) {
+        // Offline: a saved slack_read_canvas result -> {"ticked":[slugs],"items":n,"sections":[ids]}.
+        const { cfg } = loadConfig(process.env, { need: "read" });
+        if (!args[0]) throw new ConfigError("Usage: slack-canvas --parse <file with the slack_read_canvas output>");
+        const r = parseCanvasRead(fs.readFileSync(args[0], "utf8"), { blogUrl: cfg.blogUrl });
+        console.log(JSON.stringify({ ticked: r.ticked, items: r.items, sections: r.sections }));
+        return 0;
+      }
+      // Webflow read only. Slugs given stay ticked.
+      const cfg = requireConfig(process.env, { need: "read" });
+      const { rows } = await inventory(cfg);
+      const markdown = formatCanvas(rows, { blogUrl: cfg.blogUrl, keep: args });
+      if (!flags.has("--write")) {
+        console.log(markdown);
+        return 0;
+      }
+      // --write: out/slack-canvas/part-N.md (under 30 KB each, for tool reads); prints the paths.
+      const dir = path.join(cfg.dirs.out, "slack-canvas");
+      fs.mkdirSync(dir, { recursive: true });
+      for (const old of fs.readdirSync(dir)) if (/^part-\d+\.md$/.test(old)) fs.rmSync(path.join(dir, old));
+      splitParts(markdown).forEach((part, i) => {
+        const file = path.join(dir, `part-${i + 1}.md`);
+        fs.writeFileSync(file, `${part}\n`);
+        console.log(path.relative(process.cwd(), file));
+      });
+      return 0;
+    }
+
+    case "slack-cursor": {
+      // Last Slack channel message handled by the Slack commands automation (state/ only).
+      const { cfg } = loadConfig(process.env, { need: "read" });
+      if (flags.has("--claim")) {
+        const ts = args[0];
+        if (!ts) throw new ConfigError("Usage: slack-cursor --claim <Slack message TS>");
+        console.log(claimSlackCommand(cfg.dirs.state, ts) ? `claimed ${ts}` : `already handled ${ts} (another run took it): skip it`);
+        return 0;
+      }
+      if (flags.has("--set")) {
+        const ts = args[0];
+        if (!ts) throw new ConfigError("Usage: slack-cursor --set <Slack message TS>");
+        const r = setSlackCursor(cfg.dirs.state, ts);
+        console.log(r.moved ? `slack cursor set to ${r.ts}` : `slack cursor kept at ${r.ts} (already at or past ${ts})`);
+        return 0;
+      }
+      console.log(readSlackCursor(cfg.dirs.state) || "none");
+      return 0;
+    }
+
+    case "slack-preview": {
+      // Offline: the Slack message for a saved report (default: the newest real run).
+      const { cfg } = loadConfig(process.env, { need: "read" });
+      let file = args[0];
+      if (!file) {
+        const names = fs.existsSync(cfg.dirs.runs) ? fs.readdirSync(cfg.dirs.runs).filter((n) => /^\d{4}-.*Z\.json$/.test(n)).sort() : [];
+        if (!names.length) throw new ConfigError(`No run reports in ${cfg.dirs.runs}`);
+        file = path.join(cfg.dirs.runs, names[names.length - 1]);
+      }
+      const text = formatSlack(JSON.parse(fs.readFileSync(file, "utf8")), { blogUrl: cfg.blogUrl, canvasUrl: cfg.slackCanvasUrl, full: flags.has("--full") });
+      console.log(`(${file})\n`);
+      console.log(text || "(no message: no post got audio in this run; it goes into the daily summary)");
+      return 0;
+    }
+
+    case "slack-daily": {
+      // The once-a-day Slack summary, runs/slack-daily.md (empty when not due). Webflow read only.
+      // Due on the first call at or after SLACK_DAILY_HOUR each day; --preview: show it now, change nothing.
+      const cfg = requireConfig(process.env, { need: "read" });
+      const preview = flags.has("--preview");
+      const now = new Date();
+      const d = dailyDue(cfg.dirs.state, { hour: cfg.slackDailyHour, now });
+      if (!preview) writeSlackMessage(cfg.dirs.runs, "", DAILY_SLACK_FILE);
+      if (!d.due && !preview) {
+        console.log(`Daily summary not due (last one ${d.last || "never"}; the next one comes with the first run after ${cfg.slackDailyHour}:00).`);
+        return 0;
+      }
+      let missing = null;
+      let missingError = null;
+      try {
+        missing = withoutAudio((await inventory(cfg)).rows).length;
+      } catch (err) {
+        missingError = `Webflow read failed: ${err.message}`;
+      }
+      const text = formatDaily({
+        reports: readRunReports(cfg.dirs.runs, d.since),
+        errors: readRunErrors(cfg.dirs.state, d.since),
+        since: d.since,
+        until: now.toISOString(),
+        missing,
+        missingError,
+        blogUrl: cfg.blogUrl,
+        canvasUrl: cfg.slackCanvasUrl,
+        maxAgeDays: cfg.autoConvertMaxAgeDays,
+      });
+      if (!preview) {
+        writeSlackMessage(cfg.dirs.runs, text, DAILY_SLACK_FILE);
+        markDailySent(cfg.dirs.state, now);
+      }
+      console.log(text);
+      return 0;
     }
 
     case "help":
@@ -355,6 +515,14 @@ main().then(
   (code) => process.exit(code),
   (err) => {
     console.error(`Error: ${err.message}`);
+    // A run or conversion that stopped with no report goes into the daily Slack summary.
+    const [command, ...rest] = process.argv.slice(2);
+    const counts = ["run", "convert"].includes(command) && !rest.includes("--dry-run") && !(err instanceof ConfigError) && !/^Another run is in progress/.test(err.message);
+    if (counts) {
+      try {
+        recordRunError(loadConfig(process.env, { need: "read" }).cfg.dirs.state, { command, error: err.message });
+      } catch {}
+    }
     process.exit(err instanceof ConfigError ? 2 : 1);
   }
 );
