@@ -59,9 +59,9 @@ export const DEFAULTS = {
   // The Slack canvas "Blog posts without audio" (tick to convert), linked in the messages.
   SLACK_CANVAS_URL: "https://askscio.slack.com/docs/TGLEMJFFG/F0CRF50T74J",
   // Run message: "published in the last N days without audio", and how many posts without audio
-  // it lists (newest first; all are in the canvas). A Slack message holds about 40,000 characters.
+  // it lists (newest first; all are in the canvas, which the message links to).
   SLACK_RECENT_DAYS: "30",
-  SLACK_LIST_MAX: "50",
+  SLACK_LIST_MAX: "5",
   PRONUNCIATIONS_FILE: "config/pronunciations.json",
   STATE_DIR: "state",
   OUT_DIR: "out",

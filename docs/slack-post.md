@@ -4,12 +4,11 @@ After every run, the message in `runs/slack-message.md` lists:
 
 - what the run converted;
 - posts published in the last `SLACK_RECENT_DAYS` (30) days without audio, and why;
-- the posts still without audio: the newest `SLACK_LIST_MAX` (50), then "… and N more", with the
-  canvas link.
+- the posts still without audio: a link to the canvas list, then the newest `SLACK_LIST_MAX` (5)
+  and "…and N more".
 
-It is about 10,000 characters, and a Slack message holds about 40,000. The automations post it
-with the POST block below, run with the `codemode` tool, so the text goes from the file to Slack
-exactly as written and never has to be retyped.
+The automations post it with the POST block below, run with the `codemode` tool, so the text
+goes from the file to Slack exactly as written (Markdown links included) and is never retyped.
 
 It posts with Glean's `send_slack_message_to_a_channel` (the **Glean** bot) to
 `#glean-blog-readouts-automation` (`C0CR8L15XGT`). If `server_id` is rejected, find

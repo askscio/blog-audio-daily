@@ -13,6 +13,8 @@ export const DAILY_SLACK_FILE = "slack-daily.md";
 
 // Long lists: show at most this many posts per section; the JSON reports have them all.
 const MAX_PER_SECTION = 15;
+// When the Slack commands automation reads the canvas (its schedule: */15 * * * *).
+const LIST_CHECKS = "The list is checked every 15 minutes, whenever the Mac that runs the job is awake.";
 const DEFAULT_BLOG = "https://www.glean.com/blog/";
 
 // ElevenLabs bills about 0.22 credits per character on this account (eleven_v4); estimates only.
@@ -75,7 +77,7 @@ function gotAudioItem(r, blogUrl, when = null) {
 function signInItem(s) {
   const command = `gcloud auth login ${s.account || "<you>@glean.com"}`;
   return [
-    `• **Google sign-in needed.** ${plural(s.waiting, "post")} have audio made but not uploaded. On the Mac, run \`${command}\` in Terminal, then post \`run\` here. They upload with no new credits.`,
+    `• **Google sign-in needed.** ${plural(s.waiting, "post")} ${s.waiting === 1 ? "has" : "have"} audio made but not uploaded. On the Mac, run \`${command}\` in Terminal, then post \`run\` here. They upload with no new credits.`,
   ];
 }
 
@@ -102,22 +104,44 @@ function notConverted(lines, list, { blogUrl, canvasUrl, maxAgeDays }) {
   if (list.length > MAX_OLD) lines.push(`… and ${list.length - MAX_OLD} more`);
 }
 
-function todayLine(today) {
-  if (!today) return null;
-  const full = today.posts >= today.maxPosts || today.chars >= today.maxChars;
-  return `Today: ${today.posts} of ${today.maxPosts} posts, ${num(today.chars)} of ${num(today.maxChars)} credits${full ? " (the daily limit is reached: new posts wait until midnight)" : ""}`;
-}
-
 /** What a run found: "1 new post, 2 old posts edited or published again" (scheduled runs and plans). */
-function foundLine(t) {
+function foundText(t) {
   const found = [
     t.new ? plural(t.new, "new post") : null,
     t.changed ? plural(t.changed, "changed post") : null,
     t.republished ? `${plural(t.republished, "post")} published again without audio` : null,
     t.notEligible ? `${plural(t.notEligible, "old post")} edited or published again` : null,
   ].filter(Boolean);
-  return `Found: ${found.length ? found.join(", ") : "nothing new or changed"}`;
+  return found.length ? found.join(", ") : "nothing new or changed";
 }
+
+// START: run message helpers
+// Markdown links: Glean turns them into Slack links, so the long URLs stay hidden.
+const link = (text, url) => `[${String(text).replace(/[[\]|<>]/g, "").replace(/\s+/g, " ").trim()}](${url})`;
+const postLink = (r, blogUrl) => link(r.title || r.slug, `${blogUrl}${r.slug}`);
+
+function runSection(lines, title, items, max = MAX_PER_SECTION) {
+  if (!items.length) return;
+  lines.push("", `**${title} (${items.length})**`);
+  for (const item of items.slice(0, max)) lines.push(...item);
+  if (items.length > max) lines.push(`…and ${num(items.length - max)} more (see the reports on the Mac)`);
+}
+
+function convertedItem(r, blogUrl) {
+  const words = r.pronunciations ? Object.entries(r.pronunciations).map(([w, n]) => (n > 1 ? `${w} ×${n}` : w)).join(", ") : "";
+  const facts = [r.url ? `🎧 ${link("Listen", r.url)}` : null, minutes(r.durationSeconds), r.chars ? `${num(r.chars)} characters` : null, cost(r)].filter(Boolean);
+  return [`• ${postLink(r, blogUrl)}`, facts.length ? `   ${facts.join(" · ")}` : null, words ? `   Dictionary words: ${words}` : null].filter(Boolean);
+}
+
+// Old posts edited or published again in this run (no automatic audio).
+function oldEdited(lines, list, { blogUrl, canvasUrl, maxAgeDays }) {
+  if (!list.length) return;
+  const how = canvasUrl ? "Tick them in the list to convert them." : "Post `convert` with a link to convert one.";
+  lines.push("", `**🗂️ Old posts edited, not converted automatically (${list.length})**`, `Published more than ${maxAgeDays} days ago, so they get no audio automatically. ${how}`);
+  for (const r of list.slice(0, MAX_OLD)) lines.push(`• ${postLink(r, blogUrl)}`);
+  if (list.length > MAX_OLD) lines.push(`…and ${num(list.length - MAX_OLD)} more`);
+}
+// END: run message helpers
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -148,84 +172,81 @@ function withoutAudioSections(lines, report, { blogUrl, canvasUrl, recentDays, l
   const resultOf = new Map((report.results || []).map((r) => [r.slug, r]));
 
   const recent = list.filter((r) => ageDays(r) <= recentDays);
-  lines.push("", `**Published in the last ${recentDays} days without audio (${recent.length})**`);
-  if (!recent.length) lines.push(`None: every post published in the last ${recentDays} days has audio.`);
+  lines.push("", `**🆕 Published in the last ${recentDays} days without audio (${recent.length})**`);
+  if (!recent.length) lines.push(`None. Every post from the last ${recentDays} days has audio.`);
   for (const r of recent.slice(0, listMax)) {
-    lines.push(
-      `• **${r.title || r.slug}**`,
-      `   Post: ${blogUrl}${r.slug}`,
-      `   Published: ${shortDate(r.published)}`,
-      `   Why: ${missingReason(r, resultOf.get(r.slug), { ageDays: ageDays(r), maxAgeDays })}`,
-    );
+    lines.push(`• ${postLink(r, blogUrl)} · published ${shortDate(r.published)}`, `   Why: ${missingReason(r, resultOf.get(r.slug), { ageDays: ageDays(r), maxAgeDays })}`);
   }
-  if (recent.length > listMax) lines.push(`… and ${num(recent.length - listMax)} more`);
+  if (recent.length > listMax) lines.push(`…and ${num(recent.length - listMax)} more in the list`);
 
-  lines.push("", `**Still without audio (${list.length})**`);
-  if (!list.length) return lines.push("None: every live post has audio.");
-  const total = list.reduce((n, r) => n + creditsFor(r.chars), 0);
-  const how = canvasUrl ? `To convert any of them, tick it in the list: ${canvasUrl}` : "To convert one, post `convert` with its link.";
-  lines.push(`Newest first. About ${num(total)} credits to convert them all. ${how}`);
-  for (const r of list.slice(0, listMax)) lines.push(`• ${r.title || r.slug}: ${blogUrl}${r.slug} (${shortDate(r.published)}, ~${num(creditsFor(r.chars))} credits)`);
-  if (list.length > listMax) lines.push(`… and ${num(list.length - listMax)} more (older)${canvasUrl ? ", all in the list" : ""}.`);
+  lines.push("", `**📋 Still without audio: ${plural(list.length, "post")}**`);
+  if (!list.length) return lines.push("None. Every live post has audio.");
+  if (canvasUrl) lines.push(`👉 **${link("Open the list to convert posts", canvasUrl)}**: tick a post to give it audio. ${LIST_CHECKS}`);
+  else lines.push("To convert one, post `convert` with its link.");
+  const shown = list.slice(0, listMax);
+  lines.push(`Newest ${shown.length}:`);
+  for (const r of shown) lines.push(`• ${postLink(r, blogUrl)} · ${shortDate(r.published)} · ~${num(creditsFor(r.chars))} credits`);
+  const total = num(list.reduce((n, r) => n + creditsFor(r.chars), 0));
+  lines.push(list.length > shown.length ? `…and ${num(list.length - shown.length)} more in the list. About ${total} credits to convert all ${num(list.length)}.` : `About ${total} credits to convert ${list.length === 1 ? "it" : "them all"}.`);
 }
 
 /**
- * The Slack text for one run: posted after every run (check, plan, conversion). A summary block
- * first (Checked, Found, Result, Still without audio, Cost, Today), then the details: what this
- * run converted, problems, waiting, recently published posts without audio (and why), and the
- * list of posts still without audio.
+ * The Slack text for one run: posted after every run (check, plan, conversion). A summary first
+ * (what it checked, counts, posts without audio with the list link, credits), then the details:
+ * what this run converted, problems, waiting, skipped, recently published posts without audio
+ * (and why), and the newest posts still without audio, with the list link.
  */
-export function formatSlack(report, { blogUrl = DEFAULT_BLOG, canvasUrl = "", recentDays = 30, listMax = 50 } = {}) {
+export function formatSlack(report, { blogUrl = DEFAULT_BLOG, canvasUrl = "", recentDays = 30, listMax = 5 } = {}) {
   const t = report.totals || {};
   const results = report.results || [];
   const forced = t.forced > 0;
-  const by = (set) => results.filter((r) => set.has(r.status));
-  const got = by(GOT_AUDIO);
-
-  const kind = report.dryRun ? "plan (nothing spent)" : report.localOnly ? "test on the Mac (nothing uploaded)" : forced ? "converted by hand" : "check";
-  const lines = [`**Blog audio: ${kind}** · ${slackTime(report.startedAt)}`];
-  if (forced) lines.push(`Checked: ${plural(t.forced, "post")} picked by hand`);
-  else lines.push(`Checked: ${num(t.livePosts)} live posts`, foundLine(t));
-  const counts = [
-    [got.length, "got audio"],
-    [by(new Set(["would-convert", "would-reuse-local"])).length, "would get audio"],
-    [by(WAITING).length, "waiting"],
-    [by(new Set(["failed"])).length, "failed"],
-    [by(new Set(["skipped"])).length, "skipped"],
-  ].filter(([n]) => n);
-  lines.push(`Result: ${counts.length ? counts.map(([n, what]) => `${plural(n, "post")} ${what}`).join(" · ") : "nothing to convert"}`);
+  const by = (...statuses) => results.filter((r) => statuses.includes(r.status));
+  const got = results.filter((r) => GOT_AUDIO.has(r.status));
+  const waiting = results.filter((r) => WAITING.has(r.status));
+  const would = by("would-convert", "would-reuse-local");
+  const skipped = by("skipped");
+  const problems = [
+    ...(report.signIn ? [signInItem(report.signIn)] : []),
+    ...by("failed").map((r) => [`• ${postLink(r, blogUrl)}: ${explain(r.error)}. The next run tries again.`]),
+    ...got.filter((r) => r.webflowError).map((r) => [`• ${postLink(r, blogUrl)}: the Audio Link is NOT set in Webflow (${r.webflowError}).${r.url ? ` Audio: ${link("Listen", r.url)}` : ""}`]),
+    ...(report.elevenDictionary?.status === "sync-failed" ? [[`• ElevenLabs dictionary sync failed: ${report.elevenDictionary.error}`]] : []),
+  ];
   const list = report.withoutAudio;
+
+  // START: summary
+  const kind = report.dryRun ? "plan (nothing spent)" : report.localOnly ? "test on the Mac (nothing uploaded)" : forced ? "converted by hand" : "check";
+  const lines = [`**🎧 Blog audio: ${kind}** · ${slackTime(report.startedAt)}`];
+  lines.push(forced ? `🔍 Picked by hand: ${plural(t.forced, "post")}` : `🔍 Checked ${num(t.livePosts)} live posts: ${foundText(t)}`);
+  const counts = [report.dryRun ? `🔎 Would convert: ${num(would.length)}` : `✅ Converted: ${num(got.length)}`, `⏳ Waiting: ${num(waiting.length)}`, `⚠️ Problems: ${num(problems.length)}`];
+  if (skipped.length) counts.push(`⏭️ Skipped: ${num(skipped.length)}`);
+  lines.push(counts.join("  ·  "));
   if (list) {
     const at = Date.parse(report.startedAt) || Date.now();
     const recent = list.filter((r) => (at - Date.parse(r.published || "")) / DAY_MS <= recentDays).length;
-    lines.push(`Still without audio: ${plural(list.length, "live post")} (${num(recent)} published in the last ${recentDays} days)`);
+    lines.push(`📋 Without audio: **${plural(list.length, "post")}** (${num(recent)} from the last ${recentDays} days)${canvasUrl ? ` · ${link("open the list", canvasUrl)}` : ""}`);
   }
-  if (t.creditsUsed) lines.push(`Cost: ${num(t.creditsUsed)} credits`);
-  const today = todayLine(report.today);
-  if (today) lines.push(today);
+  const d = report.today;
+  const spend = [t.creditsUsed ? `This run: ${num(t.creditsUsed)} credits` : null, d ? `Today: ${d.posts} of ${d.maxPosts} posts, ${num(d.chars)} of ${num(d.maxChars)} credits` : null].filter(Boolean);
+  const limitReached = d && (d.posts >= d.maxPosts || d.chars >= d.maxChars);
+  if (spend.length) lines.push(`📊 ${spend.join(" · ")}${limitReached ? " (the daily limit is reached: new posts wait until midnight)" : ""}`);
   if (report.autoBaseline) {
     const b = report.autoBaseline;
     lines.push("", `First run on this Mac: recorded ${num(b.recorded)} of ${num(b.livePosts)} live posts as done (no audio made for them).`);
   }
-  const section = sectionWriter(lines);
+  // END: summary
 
   if (!report.dryRun) {
-    lines.push("", `**Converted in this run (${got.length})**`);
+    lines.push("", `**✅ Converted in this run (${got.length})**`);
     if (!got.length) lines.push("None.");
-    for (const r of got) lines.push(...gotAudioItem(r, blogUrl));
+    for (const r of got) lines.push(...convertedItem(r, blogUrl));
   }
-  section("Problems", [
-    ...(report.signIn ? [signInItem(report.signIn)] : []),
-    ...by(new Set(["failed"])).map((r) => postItem(r, blogUrl, [`Error: ${explain(r.error)}`, "The next run tries again."])),
-    ...got.filter((r) => r.webflowError).map((r) => postItem(r, blogUrl, [`The Audio Link is NOT set in Webflow: ${r.webflowError}`, `Audio: ${r.url}`])),
-    ...(report.elevenDictionary?.status === "sync-failed" ? [[`• ElevenLabs dictionary sync failed: ${report.elevenDictionary.error}`]] : []),
-  ]);
-  section("Would get audio", by(new Set(["would-convert", "would-reuse-local"])).map((r) =>
-    postItem(r, blogUrl, [r.status === "would-reuse-local" ? "Cost: no new credits (MP3 already made)" : `Length: ${num(r.chars)} characters, about ${num(Math.round(r.chars * CREDITS_PER_CHAR))} credits`]),
-  ));
-  section("Waiting", by(WAITING).map((r) => postItem(r, blogUrl, [`Why: ${waitReason(r)}`])));
-  section("Skipped", by(new Set(["skipped"])).map((r) => postItem(r, blogUrl, [`Why: ${r.reason}`])));
-  notConverted(lines, report.notEligible || [], { blogUrl, canvasUrl, maxAgeDays: report.maxAgeDays ?? 7 });
+  runSection(lines, "⚠️ Problems", problems);
+  runSection(lines, "🔎 Would get audio", would.map((r) => [
+    `• ${postLink(r, blogUrl)} · ${r.status === "would-reuse-local" ? "no new credits (MP3 already made)" : `${num(r.chars)} characters, about ${num(creditsFor(r.chars))} credits`}`,
+  ]));
+  runSection(lines, "⏳ Waiting", waiting.map((r) => [`• ${postLink(r, blogUrl)}: ${waitReason(r)}`]));
+  runSection(lines, "⏭️ Skipped", skipped.map((r) => [`• ${postLink(r, blogUrl)}: ${r.reason}`]));
+  oldEdited(lines, report.notEligible || [], { blogUrl, canvasUrl, maxAgeDays: report.maxAgeDays ?? 7 });
   if (list) withoutAudioSections(lines, report, { blogUrl, canvasUrl, recentDays, listMax });
   return lines.join("\n");
 }
@@ -233,12 +254,13 @@ export function formatSlack(report, { blogUrl = DEFAULT_BLOG, canvasUrl = "", re
 /** The message for a run or conversion that stopped before it finished (no report). */
 export function formatStopped({ command = "run", error, at = new Date().toISOString() }) {
   const kind = command === "convert" ? "converted by hand" : "check";
+  const head = `**🎧 Blog audio: ${kind}** · ${slackTime(at)}`;
   if (/^Another run is in progress/.test(String(error))) {
-    return [`**Blog audio: ${kind}** · ${slackTime(at)}`, "Result: not run, because another run was still going. The next run checks again."].join("\n");
+    return [head, "⏸️ Not run: another run was still going. The next run checks again."].join("\n");
   }
   return [
-    `**Blog audio: ${kind}** · ${slackTime(at)}`,
-    `Result: stopped before it finished: ${explain(error)}`,
+    head,
+    `⚠️ Stopped before it finished: ${explain(error)}`,
     "Nothing was recorded for this run. The next run tries again; nothing to do unless this repeats.",
   ].join("\n");
 }
@@ -391,7 +413,7 @@ export function formatCanvas(rows, { blogUrl = DEFAULT_BLOG, keep = [], now = ne
   const chars = missing.reduce((n, r) => n + (r.audio === "local" ? 0 : r.chars), 0);
   const lines = [
     "::: {.callout}",
-    ":headphones: **Tick a box to give that post audio.** Glean checks this list every 15 minutes (9:00 to 21:45 IST), converts every ticked post, posts the result in the blog audio Slack channel, and then updates this list. There is no limit on how many you tick. Converting costs ElevenLabs credits (about the number shown).",
+    ":headphones: **Tick a box to give that post audio.** Glean checks this list every 15 minutes (whenever the Mac that runs the job is awake), converts every ticked post, posts the result in the blog audio Slack channel, and then updates this list. There is no limit on how many you tick. Converting costs ElevenLabs credits (about the number shown).",
     ":::",
     "",
     `**${missing.length} posts without audio**, newest first: ${num(chars)} characters, about ${num(Math.round(chars * CREDITS_PER_CHAR))} credits for all. Updated ${slackTime(now.toISOString())}.`,

@@ -280,7 +280,7 @@ puts them back.
   `bash scripts/daily.sh`. Runs only while the Glean app is open and the Mac is awake; a
   missed run happens when it opens again. How to recreate it: [docs/HANDOVER.md](docs/HANDOVER.md).
 - **Slack commands:** a second automation, "Blog audio: Slack commands (every 15 min)",
-  `*/15 9-21 * * *` Asia/Kolkata, reads the Slack channel for commands (see [Slack](#slack)).
+  `*/15 * * * *` Asia/Kolkata, reads the Slack channel for commands (see [Slack](#slack)).
 - **No on-publish trigger:** Webflow webhooks need a public HTTPS endpoint, which a Mac does
   not have. The 2-hour schedule, plus "Run now" or a Slack `run`, is the substitute.
 
@@ -290,16 +290,17 @@ Channel `#glean-blog-readouts-automation` (private, ID `C0CR8L15XGT`). Both auto
 Glean's Slack tools; the **Glean** bot posts. Setup and IDs: [docs/automation-instructions.md](docs/automation-instructions.md).
 
 - **After every run** the 2-hour automation posts `runs/slack-message.md`.
-  - **Summary:** Checked (live posts), Found (new, changed, old posts edited), Result (posts
-    that got audio, waiting, failed, skipped, or "nothing to convert"), Still without audio,
-    Cost and Today.
-  - **Converted in this run:** each post with labelled lines (Post, Audio, Length, Cost,
-    Dictionary words), or "None."
-  - **Problems, Waiting, Skipped, Not converted automatically**, when there are any.
+  - **Summary** (emoji lines): what it checked and found; Converted, Waiting and Problems
+    counts; posts without audio, with a link to the list; credits this run and today.
+  - **Converted in this run:** each post as a link, then Listen (the MP3), length,
+    characters, cost and dictionary words; or "None."
+  - **Problems, Waiting, Skipped, Old posts edited**, when there are any (one line per post).
   - **Published in the last `SLACK_RECENT_DAYS` (30) days without audio:** each with Why.
-  - **Still without audio:** the newest `SLACK_LIST_MAX` (50) posts with date and cost, then
-    "… and N more" and the canvas link. The whole list would not fit: a Slack message holds
-    about 40,000 characters; this one is about 10,000.
+  - **Still without audio:** a bold "Open the list to convert posts" link (the canvas),
+    then the newest `SLACK_LIST_MAX` (5) posts with date and cost, and "…and N more".
+
+  Post titles are Markdown links (`[title](url)`), which Glean turns into Slack links, so
+  the long URLs stay hidden. The message is about 2,000 characters.
 
   `run`, `convert` and `plan` write that file; a run that stops with an error writes a short
   "stopped" message instead; `daily.sh` empties it first. The automations post it with the
@@ -313,7 +314,7 @@ Glean's Slack tools; the **Glean** bot posts. Setup and IDs: [docs/automation-in
   used, posts without audio, the list link). A quiet day says "All quiet". Preview:
   `node src/cli.js slack-daily --preview` (changes nothing).
 - **Commands** (posted as a plain channel message, not in a thread; only from the owner's Slack
-  user ID; checked every 15 minutes, 9:00 to 21:45):
+  user ID; checked every 15 minutes, all day):
 
   | Message | Does | Credits |
   |---|---|---|
@@ -328,8 +329,9 @@ Glean's Slack tools; the **Glean** bot posts. Setup and IDs: [docs/automation-in
 - **Canvas "Blog posts without audio"** (`F0CRF50T74J`,
   https://askscio.slack.com/docs/TGLEMJFFG/F0CRF50T74J): every live post without audio, newest
   first, with its date, length and estimated credits, and a tick box. Ticking a box is the
-  "convert" button (Slack messages from Glean can't have real buttons). Within 15 minutes
-  (9:00 to 21:45) the Slack commands automation converts every ticked post (no limit), posts
+  "convert" button (Slack messages from Glean can't have real buttons). The Slack commands
+  automation checks the list every 15 minutes, all day (while the Mac is awake). It converts
+  every ticked post (no limit), posts
   "Re: posts ticked in the list" with the result, and rebuilds the list. Ticked posts count
   toward the daily limits; a big batch fills the day, and new posts then wait until midnight.
   How it reads and rebuilds the canvas: [docs/slack-canvas.md](docs/slack-canvas.md).

@@ -80,14 +80,15 @@ You do not have to do anything for new posts. To see what happened, look in the 
   - what it checked and found;
   - the posts it converted, each with its link, audio link, length and cost (or "None.");
   - posts published in the last 30 days that have no audio, and why;
-  - the posts still without audio: the newest 50, and a link to the full list.
+  - the posts still without audio: a link to the full list (tick a post there to give it
+    audio), and the newest 5.
 - **Once a day, around 10:00:** a summary with clear sections: posts that got audio, problems
   (and what to do about them), posts waiting, old posts that were not converted, and the totals.
 
 You can also open **Automations** in the Glean app and look at the latest runs.
 
 **From Slack:** post one of these as a normal message in that channel (not in a thread).
-Glean checks every 15 minutes between 9:00 and 21:45 and replies with "Re: ...":
+Glean checks every 15 minutes, all day, and replies with "Re: ...":
 
 | Post | What happens |
 |---|---|
@@ -101,8 +102,9 @@ Only the owner's messages count (set in the automation's instructions).
 **The list of posts without audio:** the Slack canvas **Blog posts without audio**
 (https://askscio.slack.com/docs/TGLEMJFFG/F0CRF50T74J) shows every post that has no audio yet,
 newest first, with its length and about how many credits it costs. Tick the box next to a post to
-give it audio, as many as you like. Within 15 minutes (9:00 to 21:45) Glean converts them, posts
-the result in the channel, and updates the list. Ticked posts count toward the day's totals: a
+give it audio, as many as you like. Glean checks the list every 15 minutes, all day (while the
+Mac that runs the job is awake). It converts them, posts the result in the channel, and updates
+the list. Ticked posts count toward the day's totals: a
 big batch can fill the day, and then new posts wait until midnight.
 
 Things you can ask Glean, in a chat opened on the `blog-audio-daily` folder:

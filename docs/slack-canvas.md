@@ -5,7 +5,7 @@ https://askscio.slack.com/docs/TGLEMJFFG/F0CRF50T74J) lists every live English b
 audio, newest first, as a checklist. Ticking a box is the "convert" button: Slack messages from Glean
 can't have real buttons, because those need a custom Slack app.
 
-The **Slack commands** automation (every 15 minutes, 9:00 to 21:45 IST) does the following:
+The **Slack commands** automation (every 15 minutes, all day) does the following:
 
 1. Reads the canvas.
 2. Converts every ticked post (`convert --no-limit`: no cap on how many).

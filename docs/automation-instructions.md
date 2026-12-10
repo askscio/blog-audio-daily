@@ -53,7 +53,7 @@ Rules:
 |---|---|
 | Name | Blog audio: Slack commands (every 15 min) |
 | Folder (repository) | the clone of this repository |
-| Schedule | `*/15 9-21 * * *` (every 15 minutes, 9:00 to 21:45) |
+| Schedule | `*/15 * * * *` (every 15 minutes, all day) |
 | Timezone | Asia/Kolkata |
 | Access | Full access (same reason as above; `convert` uploads) |
 | Missed runs | Skip |
@@ -80,7 +80,7 @@ Slack setup it relies on (both automations):
 ### Instructions (paste exactly)
 
 ```text
-Blog audio Slack commands for this project folder (every 15 minutes, 9:00-21:45). Carry out new commands posted in the Slack channel #glean-blog-readouts-automation (channel ID C0CR8L15XGT), and convert the posts ticked in the Slack canvas "Blog posts without audio" (canvas ID F0CRF50T74J). Use Glean's Slack tools: slack_read_channel to read, and send_slack_message_to_a_channel (channelId C0CR8L15XGT) to post. Find them with glean_find_skills_and_tools if they are not listed. For the canvas, use only the READ and REFRESH blocks in docs/slack-canvas.md: run each with the codemode tool exactly as written (in REFRESH, change only the handled list). Never call slack_read_canvas or slack_update_canvas any other way: the canvas is too large.
+Blog audio Slack commands for this project folder (every 15 minutes, all day). Carry out new commands posted in the Slack channel #glean-blog-readouts-automation (channel ID C0CR8L15XGT), and convert the posts ticked in the Slack canvas "Blog posts without audio" (canvas ID F0CRF50T74J). Use Glean's Slack tools: slack_read_channel to read, and send_slack_message_to_a_channel (channelId C0CR8L15XGT) to post. Find them with glean_find_skills_and_tools if they are not listed. For the canvas, use only the READ and REFRESH blocks in docs/slack-canvas.md: run each with the codemode tool exactly as written (in REFRESH, change only the handled list). Never call slack_read_canvas or slack_update_canvas any other way: the canvas is too large.
 
 1. Run: node src/cli.js slack-cursor
    It prints the Message TS of the last message handled. If it prints "none", report "Slack cursor not set" and go to step 5.
@@ -120,7 +120,8 @@ Rules:
   without audio), and the daily summary `runs/slack-daily.md` once a day (step 6). Both
   automations post with the POST block in [slack-post.md](slack-post.md) (codemode); automation 2 added for Slack commands (`plan`, `run`, `convert`, `list`), with a
   claim per command so overlapping runs never handle one twice, and the canvas checklist (step
-  5). Slack conversions have no limit on how many posts (`convert --no-limit`). Before that: 2026-12-09 sign-in
+  5), running every 15 minutes all day (`*/15 * * * *`; the user asked). Slack conversions have no
+  limit on how many posts (`convert --no-limit`). Before that: 2026-12-09 sign-in
   reminder once a day (step 5); 2026-12-08 no limit on word checks (limits apply to conversions
   only), old posts left out of the word check, label "every 2 hours".
 - Replacing the instructions of an existing automation can switch it to **paused**. After any
