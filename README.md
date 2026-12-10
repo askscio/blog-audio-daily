@@ -114,7 +114,7 @@ flowchart LR
 | `node src/cli.js convert <targets>` | Webflow, ElevenLabs, folder, Webflow write | **yes** (free for MP3s already in `out/`) |
 | `npm run daily` (`scripts/daily.sh`) | Webflow, ElevenLabs, folder, Webflow write | **yes** |
 | `npm run relink -- [--apply]` | Webflow (read; **write** with `--apply`), public HEAD requests | no |
-| `node src/cli.js slack-preview [report.json] [--full]` | nothing (shows the Slack message of a saved run) | no |
+| `node src/cli.js slack-preview [report.json]` | nothing (shows the Slack message of a saved run) | no |
 | `node src/cli.js slack-daily [--preview]` | Webflow (read); writes `runs/slack-daily.md`, `state/slack-daily.json` (not with `--preview`) | no |
 | `node src/cli.js slack-cursor [--set <ts> \| --claim <ts>]` | writes `state/slack-cursor.json`, `state/slack-claims/` | no |
 | `node src/cli.js slack-canvas [--write] [<slug to keep ticked>...]` | Webflow (read); `--write` saves `out/slack-canvas/part-N.md` | no |
@@ -289,12 +289,22 @@ puts them back.
 Channel `#glean-blog-readouts-automation` (private, ID `C0CR8L15XGT`). Both automations use
 Glean's Slack tools; the **Glean** bot posts. Setup and IDs: [docs/automation-instructions.md](docs/automation-instructions.md).
 
-- **After a run that gave posts audio** the 2-hour automation posts `runs/slack-message.md`.
-  Each post has labelled lines (Post, Audio, Length, Cost, Dictionary words), then sections
-  for Problems, Waiting and Skipped, and today's totals. Runs where no post got audio post
-  nothing. `run` writes that file only then (`run --full-message`, used by the Slack `run`
-  command: always); `convert` and `plan` always write it; `daily.sh` empties it first.
-  Preview: `node src/cli.js slack-preview [--full]`.
+- **After every run** the 2-hour automation posts `runs/slack-message.md`.
+  - **Summary:** Checked (live posts), Found (new, changed, old posts edited), Result (posts
+    that got audio, waiting, failed, skipped, or "nothing to convert"), Still without audio,
+    Cost and Today.
+  - **Converted in this run:** each post with labelled lines (Post, Audio, Length, Cost,
+    Dictionary words), or "None."
+  - **Problems, Waiting, Skipped, Not converted automatically**, when there are any.
+  - **Published in the last `SLACK_RECENT_DAYS` (30) days without audio:** each with Why.
+  - **Still without audio:** the newest `SLACK_LIST_MAX` (50) posts with date and cost, then
+    "… and N more" and the canvas link. The whole list would not fit: a Slack message holds
+    about 40,000 characters; this one is about 10,000.
+
+  `run`, `convert` and `plan` write that file; a run that stops with an error writes a short
+  "stopped" message instead; `daily.sh` empties it first. The automations post it with the
+  POST block in [docs/slack-post.md](docs/slack-post.md) (codemode), so it is never retyped.
+  Preview: `node src/cli.js slack-preview`.
 - **Once a day** (the first scheduled run at or after `SLACK_DAILY_HOUR`, 10:00) it also posts
   `runs/slack-daily.md` from `node src/cli.js slack-daily`: every run since the last summary,
   in labelled sections: Got audio, Problems (failed posts, Webflow link problems, Google

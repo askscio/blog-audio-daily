@@ -252,7 +252,8 @@ export async function runDaily(cfg, opts = {}) {
       manifest = autoBaseline.manifest;
     }
     // END: automatic baseline
-    let posts = await listLivePosts(cfg);
+    const allPosts = await listLivePosts(cfg);
+    let posts = allPosts;
     if (only?.length) {
       const unknown = only.filter((o) => !posts.some((p) => matchesAny(p, [o])));
       if (unknown.length) throw new Error(`No live post matches: ${unknown.join(", ")} (nothing was converted)`);
@@ -265,8 +266,10 @@ export async function runDaily(cfg, opts = {}) {
     const candidates = [];
     const notEligible = [];
     let backfilled = 0;
+    const analyzed = new Map();
     for (const post of posts) {
       const a = analyzePost(post, dictionary);
+      analyzed.set(post, a);
       if (a.error) {
         results.push({ id: a.id, slug: a.slug, status: "skipped", reason: a.error });
         continue;
@@ -362,6 +365,15 @@ export async function runDaily(cfg, opts = {}) {
       const { livePosts, recorded, keptConverted, leftForDaily } = autoBaseline;
       report.autoBaseline = { livePosts, recorded, keptConverted, leftForDaily, skipped: autoBaseline.skipped.length, windowDays: cfg.autoConvertMaxAgeDays };
     }
+    // START: live posts still without audio after this run (Slack message), newest first
+    const gotNow = new Set(results.filter((r) => r.status === "uploaded" || r.status === "already-in-bucket").map((r) => r.slug));
+    report.withoutAudio = allPosts
+      .map((p) => analyzed.get(p) ?? analyzePost(p, dictionary))
+      .filter((a) => !a.error && !gotNow.has(a.slug))
+      .map((a) => ({ slug: a.slug, title: a.title, published: a.publishedOn || a.lastPublished, chars: a.chars, audio: audioStatus(cfg, a, manifest) }))
+      .filter((r) => r.audio === "none" || r.audio === "local")
+      .sort((x, y) => String(y.published || "").localeCompare(String(x.published || "")));
+    // END: live posts still without audio
     // Frequent runs: no report file when there was nothing to do (the summary still prints).
     if (dryRun || results.length || autoBaseline || notEligible.length) writeReport(cfg.dirs.runs, report);
     return report;

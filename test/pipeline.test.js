@@ -148,6 +148,27 @@ test("run limits defer extra posts to the next run, newest first", async () => {
   });
 });
 
+test("the report lists live posts still without audio after the run, newest first", async () => {
+  const cfg = testConfig(tempDir(), { MAX_POSTS_PER_RUN: "1" });
+  const linked = "https://assets.glean.com/marketing/Blog%20Audios/post-2-abc.mp3";
+  const state = { items: [item(1), item(2, { audioUrl: linked })] };
+  await withServices(state, async () => {
+    await baseline(cfg);
+    state.items.push(item(5), item(9));
+    const report = await runDaily(cfg);
+    assert.deepEqual(report.results.map((r) => [r.slug, r.status]), [["post-9", "uploaded"], ["post-5", "deferred"]]);
+    // post-9 got audio in this run, post-2 already had it.
+    assert.deepEqual(report.withoutAudio.map((r) => [r.slug, r.published.slice(0, 10), r.audio]), [
+      ["post-5", "2026-11-05", "none"],
+      ["post-1", "2026-11-01", "none"],
+    ]);
+    assert.ok(report.withoutAudio.every((r) => r.title && r.chars > 0));
+    // Hand-picked conversions list every live post too, not only the picked ones.
+    const picked = await runDaily(cfg, { only: ["post-5"] });
+    assert.deepEqual(picked.withoutAudio.map((r) => r.slug), ["post-1"]);
+  });
+});
+
 test("dry run: no ElevenLabs, no bucket, no state change", async () => {
   const cfg = testConfig(tempDir());
   const state = { items: [] };

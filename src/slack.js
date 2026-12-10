@@ -1,4 +1,4 @@
-// Slack messages: one after a run that gave posts audio, and one summary a day.
+// Slack messages: one after every run (what it checked and found, and the result), and one summary a day.
 // Local only: this file builds text, writes runs/slack-message.md and runs/slack-daily.md, and keeps
 // the Slack state (state/slack-cursor.json, state/slack-daily.json, state/run-errors.jsonl). The
 // Glean automations post the text and read commands (see docs/automation-instructions.md); nothing
@@ -105,32 +105,115 @@ function notConverted(lines, list, { blogUrl, canvasUrl, maxAgeDays }) {
 function todayLine(today) {
   if (!today) return null;
   const full = today.posts >= today.maxPosts || today.chars >= today.maxChars;
-  return `Today: ${today.posts} of ${today.maxPosts} posts, ${num(today.chars)} of ${num(today.maxChars)} credits.${full ? " The daily limit is reached: new posts wait until midnight." : ""}`;
+  return `Today: ${today.posts} of ${today.maxPosts} posts, ${num(today.chars)} of ${num(today.maxChars)} credits${full ? " (the daily limit is reached: new posts wait until midnight)" : ""}`;
+}
+
+/** What a run found: "1 new post, 2 old posts edited or published again" (scheduled runs and plans). */
+function foundLine(t) {
+  const found = [
+    t.new ? plural(t.new, "new post") : null,
+    t.changed ? plural(t.changed, "changed post") : null,
+    t.republished ? `${plural(t.republished, "post")} published again without audio` : null,
+    t.notEligible ? `${plural(t.notEligible, "old post")} edited or published again` : null,
+  ].filter(Boolean);
+  return `Found: ${found.length ? found.join(", ") : "nothing new or changed"}`;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// "4 Sep 2026" (the post's date, as stored: UTC).
+const shortDate = (iso) => {
+  const d = new Date(iso || "");
+  return Number.isNaN(d.getTime()) ? "date unknown" : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+};
+const creditsFor = (chars) => Math.round((chars || 0) * CREDITS_PER_CHAR);
+
+// Why a recently published post has no audio yet.
+function missingReason(r, result, { ageDays, maxAgeDays }) {
+  if (result?.status === "failed") return `the conversion failed: ${explain(result.error)}. The next run tries again.`;
+  if (result?.status === "skipped") return result.reason;
+  if (result && WAITING.has(result.status)) return waitReason(result);
+  if (result?.status === "would-convert" || result?.status === "would-reuse-local") return "due: the next run gives it audio";
+  if (r.audio === "local") return "audio was made on the Mac but not uploaded; post `convert` with its link to upload it";
+  if (ageDays > maxAgeDays) return `published more than ${maxAgeDays} days ago, so it is not converted automatically; tick it in the list to convert it`;
+  return "recorded as done without audio (for example when the job was set up); tick it in the list to convert it";
+}
+
+// Live posts still without audio after the run: recent ones with the reason, then the list.
+function withoutAudioSections(lines, report, { blogUrl, canvasUrl, recentDays, listMax }) {
+  const list = report.withoutAudio;
+  const at = Date.parse(report.startedAt) || Date.now();
+  const maxAgeDays = report.maxAgeDays ?? 7;
+  const ageDays = (r) => (at - Date.parse(r.published || "")) / DAY_MS;
+  const resultOf = new Map((report.results || []).map((r) => [r.slug, r]));
+
+  const recent = list.filter((r) => ageDays(r) <= recentDays);
+  lines.push("", `**Published in the last ${recentDays} days without audio (${recent.length})**`);
+  if (!recent.length) lines.push(`None: every post published in the last ${recentDays} days has audio.`);
+  for (const r of recent.slice(0, listMax)) {
+    lines.push(
+      `• **${r.title || r.slug}**`,
+      `   Post: ${blogUrl}${r.slug}`,
+      `   Published: ${shortDate(r.published)}`,
+      `   Why: ${missingReason(r, resultOf.get(r.slug), { ageDays: ageDays(r), maxAgeDays })}`,
+    );
+  }
+  if (recent.length > listMax) lines.push(`… and ${num(recent.length - listMax)} more`);
+
+  lines.push("", `**Still without audio (${list.length})**`);
+  if (!list.length) return lines.push("None: every live post has audio.");
+  const total = list.reduce((n, r) => n + creditsFor(r.chars), 0);
+  const how = canvasUrl ? `To convert any of them, tick it in the list: ${canvasUrl}` : "To convert one, post `convert` with its link.";
+  lines.push(`Newest first. About ${num(total)} credits to convert them all. ${how}`);
+  for (const r of list.slice(0, listMax)) lines.push(`• ${r.title || r.slug}: ${blogUrl}${r.slug} (${shortDate(r.published)}, ~${num(creditsFor(r.chars))} credits)`);
+  if (list.length > listMax) lines.push(`… and ${num(list.length - listMax)} more (older)${canvasUrl ? ", all in the list" : ""}.`);
 }
 
 /**
- * The Slack text for one run report.
- * Scheduled runs (full=false): a message only when a post got audio; everything else waits for the
- * daily summary. Requested runs (plan, convert, `run --full-message`): always a full message.
+ * The Slack text for one run: posted after every run (check, plan, conversion). A summary block
+ * first (Checked, Found, Result, Still without audio, Cost, Today), then the details: what this
+ * run converted, problems, waiting, recently published posts without audio (and why), and the
+ * list of posts still without audio.
  */
-export function formatSlack(report, { blogUrl = DEFAULT_BLOG, canvasUrl = "", full = false } = {}) {
+export function formatSlack(report, { blogUrl = DEFAULT_BLOG, canvasUrl = "", recentDays = 30, listMax = 50 } = {}) {
   const t = report.totals || {};
   const results = report.results || [];
   const forced = t.forced > 0;
-  const requested = Boolean(full || report.dryRun || report.localOnly || forced);
-  const got = results.filter((r) => GOT_AUDIO.has(r.status));
-  if (!requested && !got.length) return "";
+  const by = (set) => results.filter((r) => set.has(r.status));
+  const got = by(GOT_AUDIO);
 
-  const kind = report.dryRun ? "plan (nothing spent)" : report.localOnly ? "test on the Mac (nothing uploaded)" : forced ? "converted by hand" : full ? "run" : "scheduled run";
+  const kind = report.dryRun ? "plan (nothing spent)" : report.localOnly ? "test on the Mac (nothing uploaded)" : forced ? "converted by hand" : "check";
   const lines = [`**Blog audio: ${kind}** · ${slackTime(report.startedAt)}`];
+  if (forced) lines.push(`Checked: ${plural(t.forced, "post")} picked by hand`);
+  else lines.push(`Checked: ${num(t.livePosts)} live posts`, foundLine(t));
+  const counts = [
+    [got.length, "got audio"],
+    [by(new Set(["would-convert", "would-reuse-local"])).length, "would get audio"],
+    [by(WAITING).length, "waiting"],
+    [by(new Set(["failed"])).length, "failed"],
+    [by(new Set(["skipped"])).length, "skipped"],
+  ].filter(([n]) => n);
+  lines.push(`Result: ${counts.length ? counts.map(([n, what]) => `${plural(n, "post")} ${what}`).join(" · ") : "nothing to convert"}`);
+  const list = report.withoutAudio;
+  if (list) {
+    const at = Date.parse(report.startedAt) || Date.now();
+    const recent = list.filter((r) => (at - Date.parse(r.published || "")) / DAY_MS <= recentDays).length;
+    lines.push(`Still without audio: ${plural(list.length, "live post")} (${num(recent)} published in the last ${recentDays} days)`);
+  }
+  if (t.creditsUsed) lines.push(`Cost: ${num(t.creditsUsed)} credits`);
+  const today = todayLine(report.today);
+  if (today) lines.push(today);
   if (report.autoBaseline) {
     const b = report.autoBaseline;
     lines.push("", `First run on this Mac: recorded ${num(b.recorded)} of ${num(b.livePosts)} live posts as done (no audio made for them).`);
   }
   const section = sectionWriter(lines);
-  const by = (set) => results.filter((r) => set.has(r.status));
 
-  section("Got audio", got.map((r) => gotAudioItem(r, blogUrl)));
+  if (!report.dryRun) {
+    lines.push("", `**Converted in this run (${got.length})**`);
+    if (!got.length) lines.push("None.");
+    for (const r of got) lines.push(...gotAudioItem(r, blogUrl));
+  }
   section("Problems", [
     ...(report.signIn ? [signInItem(report.signIn)] : []),
     ...by(new Set(["failed"])).map((r) => postItem(r, blogUrl, [`Error: ${explain(r.error)}`, "The next run tries again."])),
@@ -142,12 +225,22 @@ export function formatSlack(report, { blogUrl = DEFAULT_BLOG, canvasUrl = "", fu
   ));
   section("Waiting", by(WAITING).map((r) => postItem(r, blogUrl, [`Why: ${waitReason(r)}`])));
   section("Skipped", by(new Set(["skipped"])).map((r) => postItem(r, blogUrl, [`Why: ${r.reason}`])));
-  if (requested) notConverted(lines, report.notEligible || [], { blogUrl, canvasUrl, maxAgeDays: report.maxAgeDays ?? 7 });
-  if (lines.length === 1) lines.push("", `Nothing to convert: ${num(t.livePosts)} live posts checked, none new or changed.`);
-
-  const foot = [t.creditsUsed ? `This run: ${num(t.creditsUsed)} credits.` : null, todayLine(report.today)].filter(Boolean);
-  if (foot.length) lines.push("", ...foot);
+  notConverted(lines, report.notEligible || [], { blogUrl, canvasUrl, maxAgeDays: report.maxAgeDays ?? 7 });
+  if (list) withoutAudioSections(lines, report, { blogUrl, canvasUrl, recentDays, listMax });
   return lines.join("\n");
+}
+
+/** The message for a run or conversion that stopped before it finished (no report). */
+export function formatStopped({ command = "run", error, at = new Date().toISOString() }) {
+  const kind = command === "convert" ? "converted by hand" : "check";
+  if (/^Another run is in progress/.test(String(error))) {
+    return [`**Blog audio: ${kind}** · ${slackTime(at)}`, "Result: not run, because another run was still going. The next run checks again."].join("\n");
+  }
+  return [
+    `**Blog audio: ${kind}** · ${slackTime(at)}`,
+    `Result: stopped before it finished: ${explain(error)}`,
+    "Nothing was recorded for this run. The next run tries again; nothing to do unless this repeats.",
+  ].join("\n");
 }
 
 /** Live posts without audio (what the canvas lists). */

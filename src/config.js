@@ -58,6 +58,10 @@ export const DEFAULTS = {
   SLACK_DAILY_HOUR: "10",
   // The Slack canvas "Blog posts without audio" (tick to convert), linked in the messages.
   SLACK_CANVAS_URL: "https://askscio.slack.com/docs/TGLEMJFFG/F0CRF50T74J",
+  // Run message: "published in the last N days without audio", and how many posts without audio
+  // it lists (newest first; all are in the canvas). A Slack message holds about 40,000 characters.
+  SLACK_RECENT_DAYS: "30",
+  SLACK_LIST_MAX: "50",
   PRONUNCIATIONS_FILE: "config/pronunciations.json",
   STATE_DIR: "state",
   OUT_DIR: "out",
@@ -187,6 +191,8 @@ export function loadConfig(env = process.env, { need = "all", root = ROOT } = {}
     blogUrl: get("BLOG_URL").replace(/\/*$/, "/"),
     slackDailyHour: hourOfDay("SLACK_DAILY_HOUR", get("SLACK_DAILY_HOUR"), problems),
     slackCanvasUrl: get("SLACK_CANVAS_URL") || "",
+    slackRecentDays: positiveInt("SLACK_RECENT_DAYS", get("SLACK_RECENT_DAYS"), problems),
+    slackListMax: positiveInt("SLACK_LIST_MAX", get("SLACK_LIST_MAX"), problems),
     eleven: {
       apiKey: get("ELEVENLABS_API_KEY") || "",
       voiceId: get("ELEVENLABS_VOICE_ID") || "",

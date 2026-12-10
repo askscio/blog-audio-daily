@@ -43,8 +43,10 @@ the setup prompt), docs/automation-instructions.md
   how many (the user asked, 2026-12-11). Read and rebuild the canvas only with the READ and
   REFRESH blocks in docs/slack-canvas.md, run with codemode (a read is about 100 KB).
 - Keep `runs/slack-message.md` (`run`, `convert`, `plan`) and `runs/slack-daily.md` (`slack-daily`)
-  produced by the CLI; do not write them by hand. Scheduled runs post only when a post got audio;
-  everything else goes into the daily summary (the user asked, 2026-12-11).
+  produced by the CLI; do not write them by hand. Every run posts its message (what it converted,
+  recent posts without audio and why, the posts still without audio), plus the daily summary once
+  a day (the user asked, 2026-12-11). Post them only with the POST block in docs/slack-post.md
+  (codemode), so the long text is never retyped.
 
 ## Cloud Storage: no deletes, ever
 

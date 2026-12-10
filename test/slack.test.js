@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   formatSlack, writeSlackMessage, SLACK_FILE, DAILY_SLACK_FILE, readSlackCursor, setSlackCursor, claimSlackCommand, formatCanvas, checkedSlugs, parseCanvasRead, splitParts,
-  formatDaily, dailyDue, markDailySent, recordRunError, readRunErrors, readRunReports, withoutAudio,
+  formatDaily, dailyDue, markDailySent, recordRunError, readRunErrors, readRunReports, withoutAudio, formatStopped,
 } from "../src/slack.js";
 
 const CANVAS = "https://askscio.slack.com/docs/TGLEMJFFG/F0CRF50T74J";
@@ -32,21 +32,63 @@ const mcp = {
   pronunciations: { OAuth: 3, IdP: 1 },
 };
 
-test("slack: a scheduled run with no new audio posts nothing (it goes into the daily summary)", () => {
-  assert.equal(formatSlack(base()), "");
-  const quiet = base({
-    signIn: { account: "writer@glean.com", waiting: 1, firstToday: true },
-    results: [
-      { slug: "p", title: "P", status: "waiting-for-sign-in", chars: 100, creditsUsed: 22 },
-      { slug: "d", title: "D", status: "deferred", reason: "run limit reached; picked up by the next run" },
-      { slug: "f", title: "F", status: "failed", error: "ElevenLabs 401" },
-    ],
-    notEligible: [{ slug: "old", title: "Old" }],
-  });
-  assert.equal(formatSlack(quiet), "");
+test("slack: every check gets a message, also when nothing was found", () => {
+  const text = formatSlack(base({ totals: { livePosts: 365, new: 0, changed: 0, forced: 0, creditsUsed: 0 }, today: { posts: 0, maxPosts: 10, chars: 0, maxChars: 300000 } }));
+  assert.equal(
+    text.replace(/ · .*\n/, " · TIME\n"),
+    ["**Blog audio: check** · TIME", "Checked: 365 live posts", "Found: nothing new or changed", "Result: nothing to convert", "Today: 0 of 10 posts, 0 of 300,000 credits", "", "**Converted in this run (0)**", "None."].join("\n"),
+  );
+
+  const busy = formatSlack(
+    base({
+      totals: { livePosts: 365, new: 2, changed: 1, notEligible: 1, forced: 0 },
+      signIn: { account: "writer@glean.com", waiting: 1 },
+      results: [
+        { slug: "p", title: "P", status: "waiting-for-sign-in", chars: 100, creditsUsed: 22 },
+        { slug: "d", title: "D", status: "deferred", reason: "run limit reached; picked up by the next run" },
+        { slug: "f", title: "F", status: "failed", error: "ElevenLabs 401" },
+      ],
+      notEligible: [{ slug: "old", title: "Old" }],
+    }),
+  );
+  assert.match(busy, /\nFound: 2 new posts, 1 changed post, 1 old post edited or published again\nResult: 2 posts waiting · 1 post failed\n/);
+  assert.match(busy, /\*\*Problems \(2\)\*\*\n• \*\*Google sign-in needed\.\*\*/);
+  assert.match(busy, /\*\*Waiting \(2\)\*\*\n• \*\*P\*\*\n {3}Post: https:\/\/www\.glean\.com\/blog\/p\n {3}Why: audio made; it uploads after the Google sign-in/);
+  assert.match(busy, /\*\*Not converted automatically \(1\)\*\*\n.*\n• Old: https:\/\/www\.glean\.com\/blog\/old$/);
 });
 
-test("slack: a post that got audio gets labelled lines; waiting posts say why; old posts wait for the daily", () => {
+test("slack: every run lists posts still without audio, and says why recent ones have none", () => {
+  const days = (n) => new Date(Date.parse("2026-12-10T16:30:00.000Z") - n * 24 * 60 * 60 * 1000).toISOString();
+  const withoutAudio = [
+    { slug: "new", title: "New", published: days(1), chars: 1000, audio: "none" },
+    { slug: "ten", title: "Ten", published: days(10), chars: 2000, audio: "none" },
+    { slug: "set", title: "Set", published: days(3), chars: 100, audio: "none" },
+    { slug: "old1", title: "Old 1", published: "2026-09-04T00:00:00.000Z", chars: 9000, audio: "none" },
+    { slug: "old2", title: "Old 2", published: "2025-01-02T00:00:00.000Z", chars: 500, audio: "none" },
+  ];
+  const text = formatSlack(
+    base({ withoutAudio, results: [mcp, { slug: "new", title: "New", status: "deferred", reason: "daily limit reached" }] }),
+    { canvasUrl: CANVAS, listMax: 4 },
+  );
+  assert.match(text, /\nStill without audio: 5 live posts \(3 published in the last 30 days\)\n/);
+  assert.match(text, /\*\*Converted in this run \(1\)\*\*\n• \*\*Introducing Glean MCP Gateway\*\*/);
+  assert.match(
+    text,
+    /\*\*Published in the last 30 days without audio \(3\)\*\*\n• \*\*New\*\*\n {3}Post: https:\/\/www\.glean\.com\/blog\/new\n {3}Published: 9 Dec 2026\n {3}Why: the daily limit is reached; it gets audio after midnight\n• \*\*Ten\*\*\n.*\n {3}Published: 30 Nov 2026\n {3}Why: published more than 7 days ago, so it is not converted automatically; tick it in the list to convert it\n• \*\*Set\*\*\n.*\n.*\n {3}Why: recorded as done without audio/,
+  );
+  assert.match(
+    text,
+    /\*\*Still without audio \(5\)\*\*\nNewest first\. About 2,772 credits to convert them all\. To convert any of them, tick it in the list: https:\/\/askscio\.slack\.com\/docs\/TGLEMJFFG\/F0CRF50T74J\n• New: https:\/\/www\.glean\.com\/blog\/new \(9 Dec 2026, ~220 credits\)\n• Ten: .*\n• Set: .*\n• Old 1: https:\/\/www\.glean\.com\/blog\/old1 \(4 Sep 2026, ~1,980 credits\)\n… and 1 more \(older\), all in the list\.$/,
+  );
+
+  const none = formatSlack(base({ withoutAudio: [withoutAudio[3]] }));
+  assert.match(none, /\*\*Published in the last 30 days without audio \(0\)\*\*\nNone: every post published in the last 30 days has audio\.\n/);
+  assert.match(none, /\*\*Still without audio \(1\)\*\*\n.*To convert one, post `convert` with its link\.\n• Old 1: .*\(4 Sep 2026, ~1,980 credits\)$/);
+  assert.match(formatSlack(base({ withoutAudio: [] })), /\*\*Still without audio \(0\)\*\*\nNone: every live post has audio\.$/);
+  assert.doesNotMatch(formatSlack(base({ dryRun: true, withoutAudio })), /Converted in this run/);
+});
+
+test("slack: a post that got audio gets labelled lines; waiting posts say why", () => {
   const text = formatSlack(
     base({
       totals: { livePosts: 365, forced: 0, creditsUsed: 2047 },
@@ -55,14 +97,12 @@ test("slack: a post that got audio gets labelled lines; waiting posts say why; o
     }),
     { canvasUrl: CANVAS },
   );
-  assert.match(text, /^\*\*Blog audio: scheduled run\*\* · /);
+  assert.match(text, /^\*\*Blog audio: check\*\* · .*\nChecked: 365 live posts\nFound: nothing new or changed\nResult: 1 post got audio · 1 post waiting\nCost: 2,047 credits\nToday: 1 of 10 posts, 2,047 of 300,000 credits\n/);
   assert.match(
     text,
-    /\*\*Got audio \(1\)\*\*\n• \*\*Introducing Glean MCP Gateway\*\*\n {3}Post: https:\/\/www\.glean\.com\/blog\/introducing-glean-mcp-gateway\n {3}Audio: https:\/\/assets\.glean\.com\/marketing\/Blog%20Audios\/introducing-glean-mcp-gateway-ee63c64aa1b3\.mp3\n {3}Length: 9,304 characters, 10:12 min\n {3}Cost: 2,047 credits\n {3}Dictionary words: OAuth x3, IdP\n/,
+    /\*\*Converted in this run \(1\)\*\*\n• \*\*Introducing Glean MCP Gateway\*\*\n {3}Post: https:\/\/www\.glean\.com\/blog\/introducing-glean-mcp-gateway\n {3}Audio: https:\/\/assets\.glean\.com\/marketing\/Blog%20Audios\/introducing-glean-mcp-gateway-ee63c64aa1b3\.mp3\n {3}Length: 9,304 characters, 10:12 min\n {3}Cost: 2,047 credits\n {3}Dictionary words: OAuth x3, IdP\n/,
   );
   assert.match(text, /\*\*Waiting \(1\)\*\*\n• \*\*Next one\*\*\n {3}Post: https:\/\/www\.glean\.com\/blog\/next-one\n {3}Why: the run limit is reached; it gets audio in the next run/);
-  assert.doesNotMatch(text, /Not converted automatically|blog\/old/);
-  assert.match(text, /\nThis run: 2,047 credits\.\nToday: 1 of 10 posts, 2,047 of 300,000 credits\.$/);
   assert.doesNotMatch(text, /storage\.googleapis\.com/);
 });
 
@@ -76,20 +116,24 @@ test("slack: by-hand conversions always report; Webflow link problems and failur
       ],
     }),
   );
-  assert.match(text, /^\*\*Blog audio: converted by hand\*\*/);
+  assert.match(text, /^\*\*Blog audio: converted by hand\*\* · .*\nChecked: 2 posts picked by hand\nResult: 1 post got audio · 1 post failed\n/);
   assert.match(text, /\*\*Problems \(2\)\*\*\n• \*\*B\*\*\n {3}Post: https:\/\/www\.glean\.com\/blog\/b\n {3}Error: terminated \(the network connection dropped; usually the Mac was asleep\)\n {3}The next run tries again\./);
   assert.match(text, /• \*\*A\*\*\n {3}Post: https:\/\/www\.glean\.com\/blog\/a\n {3}The Audio Link is NOT set in Webflow: 409 conflict/);
 });
 
-test("slack: requested runs and plans say when nothing was due; plans show the estimate and old posts", () => {
-  const nothing = formatSlack(base({ today: { posts: 10, maxPosts: 10, chars: 5000, maxChars: 300000 } }), { full: true });
-  assert.match(nothing, /^\*\*Blog audio: run\*\* · .*\n\nNothing to convert: 365 live posts checked, none new or changed\.\n\nToday: 10 of 10 posts, 5,000 of 300,000 credits\. The daily limit is reached: new posts wait until midnight\.$/);
+test("slack: the daily limit is called out; plans show the estimate and old posts; stopped runs get a message", () => {
+  const full = formatSlack(base({ today: { posts: 10, maxPosts: 10, chars: 5000, maxChars: 300000 } }));
+  assert.match(full, /\nToday: 10 of 10 posts, 5,000 of 300,000 credits \(the daily limit is reached: new posts wait until midnight\)\n/);
+
+  assert.match(formatStopped({ command: "run", error: "terminated" }), /^\*\*Blog audio: check\*\* · .*\nResult: stopped before it finished: terminated \(the network connection dropped; usually the Mac was asleep\)\nNothing was recorded for this run\./);
+  assert.match(formatStopped({ command: "run", error: "Another run is in progress (state/run.lock). If it is not, remove that file." }), /\nResult: not run, because another run was still going\. The next run checks again\.$/);
+  assert.match(formatStopped({ command: "convert", error: "x" }), /^\*\*Blog audio: converted by hand\*\*/);
 
   const plan = formatSlack(
     base({ dryRun: true, results: [{ slug: "new", title: "New", status: "would-convert", chars: 10000 }], notEligible: [{ slug: "old", title: "" }] }),
     { canvasUrl: CANVAS },
   );
-  assert.match(plan, /^\*\*Blog audio: plan \(nothing spent\)\*\*/);
+  assert.match(plan, /^\*\*Blog audio: plan \(nothing spent\)\*\* · .*\nChecked: 365 live posts\nFound: nothing new or changed\nResult: 1 post would get audio\n/);
   assert.match(plan, /\*\*Would get audio \(1\)\*\*\n• \*\*New\*\*\n {3}Post: https:\/\/www\.glean\.com\/blog\/new\n {3}Length: 10,000 characters, about 2,200 credits/);
   assert.match(plan, /\*\*Not converted automatically \(1\)\*\*\nOld posts \(published more than 7 days ago\) that were edited or published again\. They get no audio automatically\./);
   assert.ok(plan.includes(`tick it in the list (${CANVAS}) or post \`convert\` with its link.\n• https://www.glean.com/blog/old`), "no title: link only");

@@ -76,8 +76,11 @@ handles new posts from then on. Posts published in the last 7 days without audio
 You do not have to do anything for new posts. To see what happened, look in the Slack channel
 **#glean-blog-readouts-automation**. Glean posts there:
 
-- **When posts get audio:** one message per run, with each post's link, audio link, length and
-  cost. Runs where no post gets audio post nothing.
+- **After every check (every 2 hours):** one message with:
+  - what it checked and found;
+  - the posts it converted, each with its link, audio link, length and cost (or "None.");
+  - posts published in the last 30 days that have no audio, and why;
+  - the posts still without audio: the newest 50, and a link to the full list.
 - **Once a day, around 10:00:** a summary with clear sections: posts that got audio, problems
   (and what to do about them), posts waiting, old posts that were not converted, and the totals.
 
