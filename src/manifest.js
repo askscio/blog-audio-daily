@@ -102,6 +102,30 @@ export function saveSignInNotice(dir, notice) {
 }
 // END: sign-in reminder
 
+// START: uploads waiting for sign-in (state/waiting-upload.json: post id -> { slug, textHash, at })
+// Posts voiced while the Google sign-in had expired. Their MP3 waits in out/; the first run after
+// sign-in uploads it and writes the Webflow link, whatever the post's age or the day's limits
+// (it costs no credits).
+const WAITING_UPLOAD = "waiting-upload.json";
+
+export function loadWaitingUploads(dir) {
+  try {
+    const w = JSON.parse(fs.readFileSync(path.join(dir, WAITING_UPLOAD), "utf8"));
+    return w && typeof w === "object" && !Array.isArray(w) ? w : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveWaitingUploads(dir, waiting) {
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, WAITING_UPLOAD);
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(waiting, null, 2)}\n`);
+  fs.renameSync(tmp, file);
+}
+// END: uploads waiting for sign-in
+
 // START: pronunciation reviews (state/reviews.json: post id -> textHash reviewed)
 const REVIEWS = "reviews.json";
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { baseline, runDaily, formatSummary } from "../src/pipeline.js";
-import { loadManifest } from "../src/manifest.js";
+import { loadManifest, loadWaitingUploads } from "../src/manifest.js";
 import { getGcsToken, tokenError, SignInNeededError, _resetTokenCache } from "../src/token.js";
 import { macNotify, signInNotification } from "../src/notify.js";
 import { fakeServices, installFetch, item, tempDir, testConfig } from "./helpers.js";
@@ -21,6 +21,9 @@ const EXPIRED =
   "gcs-downscoped-token: gcloud login for writer@glean.com is not usable (ERROR: (gcloud.auth.print-access-token) " +
   "There was a problem refreshing your current auth tokens: Reauthentication failed. cannot prompt during non-interactive execution.). " +
   "Run in your own terminal: gcloud auth login writer@glean.com";
+
+const DAY = 24 * 60 * 60 * 1000;
+const daysAgo = (n) => new Date(Date.now() - n * DAY).toISOString();
 
 function failingTokenScript(dir, message) {
   const file = path.join(dir, "token.sh");
@@ -87,6 +90,103 @@ test("sign-in expired: the post is voiced once, waits in out/, one reminder a da
     assert.equal(state.tts.length, ttsCalls);
     assert.equal(third.signIn, undefined);
     assert.equal(loadManifest(cfg.dirs.state).items[state.items[0].id].status, "uploaded");
+  });
+  _resetTokenCache();
+});
+
+test("sign-in expired for days: the waiting post still uploads and gets its Webflow link, even past the 7-day rule", async () => {
+  _resetTokenCache();
+  const dir = tempDir();
+  const cfg = testConfig(dir, {
+    GCS_ACCESS_TOKEN: "",
+    GCS_TOKEN_SCRIPT: failingTokenScript(dir, EXPIRED),
+    AUTO_CONVERT_MAX_AGE_DAYS: "7",
+    WEBFLOW_WRITEBACK: "true",
+  });
+  const state = { items: [] };
+  await withServices(state, async () => {
+    await baseline(cfg);
+    state.items = [item(1, { publishedOn: daysAgo(6), lastPublished: daysAgo(6) })];
+
+    const first = await runDaily(cfg);
+    assert.equal(first.results[0].status, "waiting-for-sign-in");
+    const id = state.items[0].id;
+    assert.equal(loadWaitingUploads(cfg.dirs.state)[id]?.slug, "post-1", "remembered as waiting for sign-in");
+    const ttsCalls = state.tts.length;
+
+    // Three days later the post is 9 days old; another 9-day-old post without audio stays not eligible.
+    state.items.push(item(2, { publishedOn: daysAgo(9), lastPublished: daysAgo(9) }));
+    cfg.gcs.accessToken = "test-downscoped-token"; // the user signs in
+    const later = await runDaily(cfg, { now: Date.now() + 3 * DAY });
+    assert.deepEqual(later.results.map((r) => [r.slug, r.status, r.reusedLocalMp3]), [["post-1", "uploaded", true]]);
+    assert.equal(later.results[0].webflowUpdated, true);
+    assert.equal(state.patches.length, 1);
+    assert.match(state.patches[0].body.fieldData["testing-audio-link"], /^https:\/\/assets\.glean\.com\/marketing\/Blog%20Audios\/post-1-/);
+    assert.equal(later.totals.notEligible, 1, "post-2 (never voiced) follows the 7-day rule");
+    assert.equal(state.tts.length, ttsCalls, "no new credits");
+    assert.deepEqual(loadWaitingUploads(cfg.dirs.state), {}, "forgotten once uploaded");
+  });
+  _resetTokenCache();
+});
+
+test("sign-in expired: after sign-in the waiting upload is not held back by the daily limit (it costs no credits)", async () => {
+  _resetTokenCache();
+  const dir = tempDir();
+  const cfg = testConfig(dir, { GCS_ACCESS_TOKEN: "", GCS_TOKEN_SCRIPT: failingTokenScript(dir, EXPIRED), MAX_POSTS_PER_DAY: "1" });
+  const state = { items: [] };
+  await withServices(state, async () => {
+    await baseline(cfg);
+    state.items = [item(1)];
+    const first = await runDaily(cfg);
+    assert.equal(first.results[0].status, "waiting-for-sign-in");
+    const ttsCalls = state.tts.length;
+
+    state.items.push(item(2));
+    cfg.gcs.accessToken = "test-downscoped-token"; // the user signs in; today's 1 post is used up
+    const after = await runDaily(cfg);
+    assert.deepEqual(after.results.map((r) => [r.slug, r.status]).sort(), [
+      ["post-1", "uploaded"],
+      ["post-2", "deferred"],
+    ]);
+    assert.equal(state.tts.length, ttsCalls, "post-2 waits for tomorrow; no credits spent");
+  });
+  _resetTokenCache();
+});
+
+test("sign-in expired: an old post converted by hand waits, then the next automatic run uploads it and writes the link", async () => {
+  _resetTokenCache();
+  const dir = tempDir();
+  const cfg = testConfig(dir, {
+    GCS_ACCESS_TOKEN: "",
+    GCS_TOKEN_SCRIPT: failingTokenScript(dir, EXPIRED),
+    AUTO_CONVERT_MAX_AGE_DAYS: "7",
+    WEBFLOW_WRITEBACK: "true",
+    REVIEW_BEFORE_CONVERT: "true",
+  });
+  const state = { items: [] };
+  await withServices(state, async () => {
+    await baseline(cfg);
+    state.items = [item(1, { publishedOn: daysAgo(90), lastPublished: daysAgo(1) })];
+    const auto = await runDaily(cfg);
+    assert.equal(auto.totals.notEligible, 1, "old post: recorded as not eligible");
+
+    // Slack/canvas conversion (convert --no-limit), reviewed by hand, while signed out.
+    const byHand = await runDaily(cfg, { only: ["post-1"], force: true, skipReview: true, noRunLimit: true });
+    assert.equal(byHand.results[0].status, "waiting-for-sign-in");
+    const ttsCalls = state.tts.length;
+
+    cfg.gcs.accessToken = "test-downscoped-token"; // the user signs in
+    const next = await runDaily(cfg);
+    assert.deepEqual(next.results.map((r) => [r.slug, r.kind, r.status, r.reusedLocalMp3]), [["post-1", "upload", "uploaded", true]]);
+    assert.equal(next.results[0].webflowUpdated, true);
+    assert.equal(state.patches.length, 1);
+    assert.equal(state.tts.length, ttsCalls, "no new credits");
+    assert.match(formatSummary(next), /upload after sign-in 1/);
+    assert.equal(loadManifest(cfg.dirs.state).items[state.items[0].id].status, "uploaded");
+    assert.deepEqual(loadWaitingUploads(cfg.dirs.state), {});
+
+    const after = await runDaily(cfg);
+    assert.equal(after.results.length, 0, "done: nothing more to upload");
   });
   _resetTokenCache();
 });

@@ -28,6 +28,8 @@ import {
   localDay,
   loadSignInNotice,
   saveSignInNotice,
+  loadWaitingUploads,
+  saveWaitingUploads,
 } from "./manifest.js";
 import { encodeObjectPath } from "./utils.js";
 
@@ -108,6 +110,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const autoBaselineWindowMs = (cfg) => cfg.autoConvertMaxAgeDays * DAY_MS;
 
 const IN_BUCKET = new Set(["uploaded", "found-in-bucket"]);
+// processPost results after which the MP3 is in the bucket.
+const GOT_AUDIO_STATUSES = new Set(["uploaded", "already-in-bucket"]);
 
 /**
  * Published again after the job last recorded it, with the same text, and still no
@@ -261,12 +265,17 @@ export async function runDaily(cfg, opts = {}) {
       posts = posts.filter((p) => matchesAny(p, only)).sort((x, y) => order(x) - order(y));
     }
 
-    const totals = { livePosts: posts.length, unchanged: 0, changed: 0, new: 0, republished: 0, forced: 0, notEligible: 0 };
+    const totals = { livePosts: posts.length, unchanged: 0, changed: 0, new: 0, republished: 0, forced: 0, upload: 0, notEligible: 0 };
     const results = [];
     const candidates = [];
     const notEligible = [];
     let backfilled = 0;
     const analyzed = new Map();
+    // Voiced while signed out, MP3 still in out/ for this text: upload it, whatever its age or the
+    // day's limits (no credits).
+    const waitingUploads = loadWaitingUploads(cfg.dirs.state);
+    const readyToUpload = (a) =>
+      waitingUploads[a.id]?.textHash === a.textHash && fs.existsSync(path.join(cfg.dirs.out, path.basename(a.object)));
     for (const post of posts) {
       const a = analyzePost(post, dictionary);
       analyzed.set(post, a);
@@ -274,9 +283,11 @@ export async function runDaily(cfg, opts = {}) {
         results.push({ id: a.id, slug: a.slug, status: "skipped", reason: a.error });
         continue;
       }
-      const kind = dueKind(cfg, a, manifest, { only, force }) ?? "unchanged";
+      let kind = dueKind(cfg, a, manifest, { only, force }) ?? "unchanged";
+      // Voiced while signed out but recorded as done (e.g. an old post converted by hand): upload it.
+      if (kind === "unchanged" && readyToUpload(a)) kind = "upload";
       // Old posts (re)published: no word check, no audio. Recorded, so each counts once per (re)publish.
-      const reason = kind !== "unchanged" && notEligibleReason(cfg, a, kind, manifest, now);
+      const reason = kind !== "unchanged" && !readyToUpload(a) && notEligibleReason(cfg, a, kind, manifest, now);
       if (reason) {
         totals.notEligible += 1;
         notEligible.push({ a, kind, reason });
@@ -309,25 +320,40 @@ export async function runDaily(cfg, opts = {}) {
         results.push({ ...row, status: "skipped", reason: `longer than MAX_POST_CHARS (${cfg.limits.maxPostChars})` });
         continue;
       }
+      // MP3 already made while signed out: no review, no limits (no credits).
+      const free = readyToUpload(a);
       // Pronunciation first: held (no spend) until `review --done` for this text.
-      if (cfg.reviewBeforeConvert && !skipReview && reviews[a.id]?.textHash !== a.textHash) {
+      if (cfg.reviewBeforeConvert && !skipReview && !free && reviews[a.id]?.textHash !== a.textHash) {
         results.push({ ...row, status: "needs-review", reason: "waiting for pronunciation review (node src/cli.js review)" });
         continue;
       }
       if (
         enforceDaily &&
+        !free &&
         (day.posts + spend.posts >= cfg.limits.maxPostsPerDay || day.chars + spend.chars + a.chars > cfg.limits.maxCharsPerDay)
       ) {
         results.push({ ...row, status: "deferred", reason: "daily limit reached (MAX_POSTS_PER_DAY / MAX_CHARS_PER_DAY); picked up tomorrow" });
         continue;
       }
-      if (!noRunLimit && (spend.posts >= cfg.limits.maxPostsPerRun || spend.chars + a.chars > cfg.limits.maxCharsPerRun)) {
+      if (!noRunLimit && !free && (spend.posts >= cfg.limits.maxPostsPerRun || spend.chars + a.chars > cfg.limits.maxCharsPerRun)) {
         results.push({ ...row, status: "deferred", reason: "run limit reached; picked up by the next run" });
         continue;
       }
       const before = { posts: spend.posts, chars: spend.chars };
       try {
-        results.push({ ...row, ...(await processPost(cfg, a, { dryRun, checkBucket, manifest, spend, eleven, localOnly })) });
+        const result = await processPost(cfg, a, { dryRun, checkBucket, manifest, spend, eleven, localOnly });
+        results.push({ ...row, ...result });
+        // START: remember uploads waiting for sign-in; forget them once uploaded
+        if (!dryRun && !localOnly) {
+          if (result.status === "waiting-for-sign-in" && waitingUploads[a.id]?.textHash !== a.textHash) {
+            waitingUploads[a.id] = { slug: a.slug, textHash: a.textHash, at: new Date(now).toISOString() };
+            saveWaitingUploads(cfg.dirs.state, waitingUploads);
+          } else if (GOT_AUDIO_STATUSES.has(result.status) && waitingUploads[a.id]) {
+            delete waitingUploads[a.id];
+            saveWaitingUploads(cfg.dirs.state, waitingUploads);
+          }
+        }
+        // END: remember uploads waiting for sign-in
       } catch (err) {
         results.push({ ...row, status: "failed", error: err.message });
       } finally {
@@ -588,7 +614,7 @@ export function formatSummary(report) {
               : ""),
         ]
       : []),
-    `  live posts ${t.livePosts} | unchanged ${t.unchanged} | changed ${t.changed} | new ${t.new}${t.republished ? ` | republished without audio ${t.republished}` : ""}${t.forced ? ` | forced ${t.forced}` : ""}`,
+    `  live posts ${t.livePosts} | unchanged ${t.unchanged} | changed ${t.changed} | new ${t.new}${t.republished ? ` | republished without audio ${t.republished}` : ""}${t.forced ? ` | forced ${t.forced}` : ""}${t.upload ? ` | upload after sign-in ${t.upload}` : ""}`,
     ...(t.notEligible
       ? [
           `  old posts not converted ${t.notEligible} (new, republished or edited, but published more than ${report.maxAgeDays ?? "?"} days ago and no audio; ` +

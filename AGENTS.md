@@ -30,6 +30,9 @@ the setup prompt), docs/automation-instructions.md
   Use docs/automation-instructions.md, replacing the Slack user ID `U09UXN5PN3W` (and the channel
   ID, if another channel) with the new owner's, in both automations. The Glean bot must be in the
   channel; set the cursor with `node src/cli.js slack-cursor --set <newest message TS>` first.
+- Sign-in reminder (third automation, "Blog audio: sign-in reminder (10 pm)"; optional): only when
+  the user asks. Use docs/automation-instructions.md, replacing the gcloud account with the new
+  owner's. It sends the owner a Slack direct message and a Mac notification; it never runs gcloud.
 
 ## Slack
 

@@ -53,6 +53,9 @@ it catches up when it wakes.
 5. For Slack (optional): in **#glean-blog-readouts-automation**, type `/invite @Glean`. Then ask
    Glean: "Set up the Slack commands automation from docs/automation-instructions.md with my
    Slack user ID." It will show you a link to connect Slack once.
+6. Daily sign-in reminder (optional): ask Glean: "Set up the sign-in reminder automation from
+   docs/automation-instructions.md for my account." Every day at 10 pm you get a Slack message
+   from the Glean bot (and a Mac notification) asking you to run `gcloud auth login`.
 
 ### The prompt to paste
 
@@ -137,7 +140,7 @@ post's audio again.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| A Mac notification "Blog audio: Google sign-in needed" (once a day at most), or "SIGN-IN NEEDED" in a run | Glean's security policy ends your Google sign-in after 18 hours. The audio is still made and kept on the Mac; it just can't be uploaded yet | Open Terminal and run `gcloud auth login <you>@glean.com`, sign in in your browser, then click **Run now** on the automation. The audio uploads with no new cost. The notification comes from "Script Editor": to make it stay on screen until you close it, set Script Editor to **Alerts** in System Settings > Notifications |
+| A Mac notification "Blog audio: Google sign-in needed" (once a day at most), or "SIGN-IN NEEDED" in a run | Glean's security policy ends your Google sign-in after 18 hours. The audio is still made and kept on the Mac; it just can't be uploaded yet | Open Terminal and run `gcloud auth login <you>@glean.com` and sign in in your browser. The next run (every 2 hours), or **Run now** on the automation, or `run` in the Slack channel, uploads the waiting audio and adds its link in Webflow, with no new cost. This also works for posts converted by hand and for old posts, and the day's limits do not hold it back. The notification comes from "Script Editor": to make it stay on screen until you close it, set Script Editor to **Alerts** in System Settings > Notifications |
 | "WEBFLOW LINK NOT LIVE ... other unpublished edits" | Someone is editing that post in Webflow and has not published yet, so the job did not publish their changes | The audio link is saved. It appears when the post is published in Webflow |
 | "deferred ... daily limit reached" | The day's limit is used up | Nothing. It continues after midnight |
 | "old posts not converted", or a post you expected has no audio | Its Publication Date in Webflow is more than 7 days ago (for example an old post republished, or a new post with a back-dated date) | Ask Glean: "Convert <post link>." |

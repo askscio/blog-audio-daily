@@ -113,7 +113,48 @@ Rules:
 - If a step fails, post and report the error, and do not work around it. A claimed command is never handled again.
 ```
 
+## 3. Blog audio: sign-in reminder (10 pm)
+
+Optional; create it only when the user asks. Glean ends gcloud sign-ins after 18 hours, so this
+reminds the owner every evening (a Slack direct message from the Glean bot, plus a Mac
+notification). For a new owner, replace `abhijith.nair@glean.com` (twice) with theirs; the direct
+message goes to whoever owns the automation.
+
+| Setting | Value |
+|---|---|
+| Name | Blog audio: sign-in reminder (10 pm) |
+| Folder (repository) | the clone of this repository |
+| Schedule | `0 22 * * *` (every day at 10 pm; a sign-in then lasts until about 4 pm the next day) |
+| Timezone | Asia/Kolkata |
+| Access | Full access (so the Mac notification shows) |
+| Missed runs | Run one catch-up run (the reminder comes when the Mac wakes) |
+| Memory | Off |
+| Mode | Standalone |
+| Status | Active |
+
+### Instructions (paste exactly)
+
+```text
+Blog audio: daily sign-in reminder (10 pm IST). Glean ends gcloud sign-ins after 18 hours, so the user signs in every evening; a sign-in at 10 pm lasts until about 4 pm the next day. This automation only reminds: never sign in, never run gcloud, never spend credits, never upload, and post nowhere except one Slack direct message to the user.
+
+1. In this folder, run this command (read-only). It prints "N | END": N is the number of voiced posts waiting to upload (0 if none), END is when a sign-in made now would end.
+   node -e 'let n=0;try{n=Object.keys(JSON.parse(require("fs").readFileSync("state/waiting-upload.json","utf8"))).length}catch{}const u=new Date(Date.now()+18*36e5).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",weekday:"short",hour:"numeric",minute:"2-digit"});console.log(n+" | "+u)'
+2. Show a macOS notification (ignore any error):
+   osascript -e 'display notification "Run in Terminal: gcloud auth login abhijith.nair@glean.com" with title "Blog audio: time to sign in"'
+3. Send the user one Slack direct message from the Glean bot. If glean_run_tool is not available, find it first with tool_search "glean_run_tool". Call glean_run_tool with server_id "cdc6e48fccf245368d7a36d434a3b73e", tool_name "send_slack_message_to_user", arguments {"message": "<the message below>"}. Send it once: never resend after a call that returned without an error.
+   Message: keep this wording, use real line breaks, put N and END from step 1 in place, write "1 post is" when N is 1, and leave out the last line when N is 0:
+🔑 **Blog audio: time to sign in to Google Cloud**
+Open Terminal and run: `gcloud auth login abhijith.nair@glean.com`
+A sign-in now keeps uploads working for 18 hours, until about END.
+⏳ N posts are voiced and wait to upload. The next run after you sign in uploads them and adds their Webflow links.
+4. Finish with one line: "Reminder sent (N waiting)", or the error if the message could not be sent.
+```
+
 ## Notes
+
+- 2026-12-11: automation 3 added (sign-in reminder every day at 10 pm; the user asked). Posts
+  voiced while signed out are recorded in `state/waiting-upload.json`; the first run after sign-in
+  uploads them and writes their Webflow links, whatever their age or the day's limits.
 
 - Last changed 2026-12-11: Slack. Automation 1 posts `runs/slack-message.md` after every run
   (what it converted, posts published recently without audio and why, and the posts still

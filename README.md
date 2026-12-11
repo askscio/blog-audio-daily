@@ -379,6 +379,7 @@ linked, not paid for again.
 | `elevenlabs-dictionary.json` | ElevenLabs dictionary id and version | Found again by name in the same ElevenLabs account; created in a new one |
 | `run.lock` | Present only during a run | Replaced automatically if older than 6 hours |
 | `sign-in-notice.json` | Day the sign-in reminder was last shown | The reminder is shown again on the next waiting run |
+| `waiting-upload.json` | Posts voiced while the sign-in had expired (MP3 in `out/`) | Waiting posts that are new and at most 7 days old still upload; older ones and hand-picked ones need `convert <slug>` (reuses the MP3, no credits) |
 | `slack-cursor.json`, `slack-claims/` | Last Slack channel message handled; one file per command taken | The Slack commands automation skips commands ("Slack cursor not set") until `slack-cursor --set <ts>` |
 | `slack-daily.json`, `run-errors.jsonl` | When the last daily Slack summary was made; runs that stopped with an error | The next summary covers the last 24 hours; no stopped runs are listed |
 
@@ -393,7 +394,7 @@ the automatic baseline plus the bucket check make it unnecessary.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `SIGN-IN NEEDED` / `waiting for sign-in N` | Glean ends gcloud sign-ins after 18 hours (security policy; it cannot be extended). The run voices due posts anyway, keeps the MP3s in `out/`, does not record them, and shows the reminder once per local day (`state/sign-in-notice.json`), also as a macOS notification (`NOTIFY=true`, via osascript, shown as "Script Editor"); later runs print one short line | `gcloud auth login <you>@glean.com` in your own terminal, then "Run now": the MP3s upload with no new credits |
+| `SIGN-IN NEEDED` / `waiting for sign-in N` | Glean ends gcloud sign-ins after 18 hours (security policy; it cannot be extended). The run voices due posts anyway (also hand-picked and Slack conversions), keeps the MP3s in `out/`, records them in `state/waiting-upload.json`, and shows the reminder once per local day (`state/sign-in-notice.json`), also as a macOS notification (`NOTIFY=true`, via osascript, shown as "Script Editor"); later runs print one short line | `gcloud auth login <you>@glean.com` in your own terminal. The next run (or "Run now", or `run` in Slack) uploads every waiting MP3 and writes its Webflow Audio Link, with no new credits, whatever the post's age or the day's limits (summary: `upload after sign-in N`) |
 | `Unable to create private file ... credentials.db` | Sandbox blocks writes to `~/.config/gcloud` | The automation needs Full access; in chat, allow write access to `~/.config/gcloud` |
 | `could not write config file .git/config: Operation not permitted` | Sandbox protects `.git/config` | Run that git command with escalated permission |
 | Posts stay `needs-review` | Automation paused, or its review step failed | Check the automation is active; review by hand |
